@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>ฅ^•ﻌ•^ฅ hascii</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1><span aria-hidden="true">ฅ^•ﻌ•^ฅ</span> hascii</h1>
+    <div class="actions">
+      <button id="open" type="button">Open image...</button>
+      <input id="image" hidden type="file" accept="image/*,.webp,.gif">
+      <input id="fontfile" hidden type="file" accept=".ttf,.otf,.woff">
+      <input id="jar" hidden type="file" accept=".jar">
+      <div class="save">
+        <button id="copy" type="button" aria-controls="copies" aria-expanded="false" disabled>Copy as <small>▾</small></button>
+        <div class="formats" id="copies" hidden></div>
+      </div>
+      <div class="save">
+        <button id="save" type="button" aria-controls="formats" aria-expanded="false" disabled>Save as <small>▾</small></button>
+        <div class="formats" id="formats" hidden></div>
+      </div>
+      <label id="ans-size" hidden>ANS columns
+        <input id="ans-columns" type="number" min="1" max="1024" value="80">
+      </label>
+    </div>
+  </header>
+
+  <div class="controls">
+    <label>Mode
+      <select id="ink">
+        <option value="text">Text Art</option>
+        <option value="image">Image</option>
+        <option value="svg">SVG</option>
+        <option value="mosaic">Mosaic</option>
+        <option value="print">Print</option>
+        <option value="fourier">Fourier</option>
+        <option value="minecraft">Minecraft</option>
+      </select>
+    </label>
+    <label>Style
+      <select id="style"></select>
+    </label>
+    <label id="tone-field" hidden>Tone
+      <select id="tone">
+        <option value="original">Original</option>
+        <option value="pastel">Pastel</option>
+        <option value="poster">Poster Color</option>
+        <option value="watercolor">Watercolor</option>
+        <option value="manga">Manga</option>
+        <option value="comics">Comics</option>
+      </select></label>
+    <span id="effect-tools"></span>
+    <button id="reset-light" type="button" class="small" hidden>Reset light</button>
+    <div class="font type-only"><label for="font">Font</label>
+      <select id="font">
+        <option value="CascadiaMono">Cascadia Mono</option>
+        <option value="DejaVuSans">DejaVu Sans</option>
+        <option value="DejaVuSerif">DejaVu Serif</option>
+        <option value="DejaVuSansMono">DejaVu Sans Mono</option>
+        <option value="file">Open font file…</option>
+        <option value="local">Installed fonts…</option>
+      </select>
+    </div>
+    <label class="color-only">Spacing
+      <select id="spacing">
+        <option value="variable">Proportional</option>
+        <option value="fixed">Fixed</option>
+      </select>
+    </label>
+    <details id="characters" class="picker" hidden>
+      <summary>Chars</summary>
+      <div class="palette">
+        <div>
+          <button type="button" data-pick="default">ASCII</button>
+          <button type="button" data-pick="all">All</button>
+          <button type="button" data-pick="none">None</button>
+        </div>
+      </div>
+    </details>
+    <label class="text-only">Preset
+      <select id="preset" title="Suggested sizes. Actual wrapping depends on the receiving app.">
+        <option value="kakao">카카오톡</option>
+        <option value="comment">댓글</option>
+        <option value="discord">Discord</option>
+        <option value="custom" selected>Custom</option>
+      </select>
+    </label>
+    <label class="text-only" title="Includes spaces and line breaks. Leave empty for no limit.">Max chars
+      <input id="limit" type="number" min="1" max="4294967295" placeholder="∞">
+    </label>
+    <label class="pixel-only">Palette
+      <select id="pixel-palette">
+        <option value="auto">Auto</option>
+      </select>
+    </label>
+    <label class="pixel-only" id="color-count">Colors
+      <input id="pixel-colors" type="number" value="32" min="2" max="256">
+    </label>
+    <label class="pixel-only">Dither
+      <select id="pixel-dither">
+        <option value="none">None</option>
+        <option value="bayer">Bayer</option>
+        <option value="floyd">Floyd–Steinberg</option>
+      </select>
+    </label>
+    <span id="svg-controls" hidden>
+    <label class="vector-only">Detail
+      <input id="detail-level" type="range" value="50" min="0" max="100">
+      <output for="detail-level">50</output>
+    </label>
+    <label class="vector-only">Smooth
+      <input id="smoothing" type="range" value="50" min="0" max="100">
+      <output for="smoothing">50</output>
+    </label>
+    <label class="vector-only" title="Reduce path data and merge small colour regions"><input id="optimize" type="checkbox">Optimize</label>
+    <button id="svg-reset" class="vector-only small" type="button" title="Reset detail, smoothing and optimization">Reset</button>
+    </span>
+    <span id="fourier-controls" hidden>
+    <label>Trace
+      <select id="trace">
+        <option value="edges">Edges</option>
+        <option value="silhouette" title="Alpha boundary or dark areas on opaque images">Silhouette</option>
+      </select>
+    </label>
+    <span title="Maximum harmonics per segment">
+      <label for="terms">Terms</label>
+      <input id="terms" type="number" value="32" min="1" max="64">
+    </span>
+    <label title="Maximum number of Desmos expressions">Curves
+      <input id="curves" type="number" value="256" min="1" max="512">
+    </label>
+    <label><input type="checkbox" id="grid" checked>Grid</label>
+    <a id="desmos" href="https://www.desmos.com/calculator" target="_blank" rel="noopener noreferrer">Desmos ↗</a>
+    </span>
+    <button class="block-only" id="client" title="Java Edition · .minecraft/versions" type="button">Open JAR...</button>
+    <label class="block-only" title="Exposed face of the build">Face
+      <select id="face">
+        <option value="up">Up</option>
+        <option value="down">Down</option>
+        <option value="south">South</option>
+        <option value="north">North</option>
+        <option value="west">West</option>
+        <option value="east">East</option>
+      </select>
+    </label>
+    <details id="groups" class="picker block-only">
+      <summary>Blocks</summary>
+      <div id="palette" class="palette">
+        <div>
+          <button type="button" data-pick="default">Default</button>
+          <button type="button" data-pick="all">All</button>
+          <button type="button" data-pick="none">None</button>
+        </div>
+        <label><input type="checkbox" value="concrete" checked>Concrete</label>
+        <label><input type="checkbox" value="wool" checked>Wool</label>
+        <label><input type="checkbox" value="wood" checked>Wood</label>
+        <label><input type="checkbox" value="terracotta" checked>Terracotta</label>
+        <label><input type="checkbox" value="ores" checked>Ores</label>
+        <label title="Includes waxed and fully oxidized copper"><input type="checkbox" value="solid" checked>Other solids</label>
+        <label title="Furnaces (unlit), workstations and storage"><input type="checkbox" value="utility" checked>Utility</label>
+        <label title="Two slabs per position"><input type="checkbox" value="slabs" checked>Double slabs</label>
+        <hr>
+        <label title="Light-emitting blocks including froglights"><input type="checkbox" value="light">Light sources</label>
+        <label title="Lamps and bulbs stay off in the preview"><input type="checkbox" value="redstone">Redstone</label>
+        <label title="Live coral needs water"><input type="checkbox" value="coral">Coral</label>
+        <label title="Unwaxed copper may change colour"><input type="checkbox" value="oxidation">Weathering</label>
+        <label title="Falling blocks need support"><input type="checkbox" value="gravity">Gravity</label>
+        <label title="Sponge, nylium and other environment-sensitive blocks"><input type="checkbox" value="environment">Environment</label>
+        <label title="Glass, ice, slime, honey and grates. Matched on white."><input type="checkbox" value="glass">Transparent</label>
+        <label title="Grass and leaves. Preview uses a fixed climate."><input type="checkbox" value="foliage">Foliage</label>
+        <label title="First frame only"><input type="checkbox" value="animated">Animated</label>
+        <label title="Includes creative-only and technical blocks"><input type="checkbox" value="special">Special</label>
+      </div>
+    </details>
+    <label class="block-only" title="Mix nearby block colours for viewing at a distance"><input id="dither" type="checkbox">Dither</label>
+    <div class="dimension" id="vector-width" hidden>
+      <label><span id="width-label">Width</span> <input id="art-width" type="number" min="1" max="16384" title="Width of the exported file in pixels"></label>
+      <button data-reset="art-width" class="small" type="button" title="Restore the original image width">1:1</button>
+    </div>
+    <div class="dimension color-only">
+      <label title="Output width in pixels">Width
+      <input id="columns" type="number" min="1" max="16384" step="1">
+      </label>
+      <button data-reset="columns" class="small" type="button" title="Restore the original image width">1:1</button>
+    </div>
+    <div class="dimension pixel-only">
+      <label>Width
+      <input id="pixel-width" type="number" min="1" max="16384" title="Output width in pixels">
+      </label>
+      <button data-reset="pixel-width" class="small" type="button" title="Restore the original image width">1:1</button>
+    </div>
+    <div class="dimension block-only">
+      <label>Width
+      <input id="blocks" type="number" min="1" max="65535" title="Width in blocks">
+      </label>
+      <button data-reset="blocks" class="small" type="button" title="Restore the original image width">1:1</button>
+    </div>
+    <div class="dimension text-only">
+      <label>Columns
+      <input id="text-columns" type="number" min="1" value="32">
+      </label>
+      <button data-reset="text-columns" class="small" type="button" title="Fit columns to the original image and font size">Auto</button>
+    </div>
+    <label class="type-only" title="Font size in pixels">Size
+      <input id="size" type="number" value="12" min="1" max="16384" step="1">
+    </label>
+  </div>
+
+  <div id="frames" hidden>
+    <label for="frame">Frame</label>
+    <button id="play" type="button" aria-label="Play" title="Play">▶</button>
+    <button id="previous" type="button" aria-label="Previous frame">‹</button>
+    <input id="frame" type="range" min="1" max="1" value="1">
+    <button id="next" type="button" aria-label="Next frame">›</button>
+    <output for="frame" id="frame-number"></output>
+  </div>
+  <figure>
+    <div id="plate" aria-busy="true">
+      <div id="viewport" tabindex="0" aria-label="Preview. Use plus and minus to zoom, arrows to pan, zero to fit.">
+        <div id="layer">
+          <canvas id="picture" width="1280" height="720" aria-label="Rendered image"></canvas>
+          <img id="vector" draggable="false" hidden alt="Vector preview">
+          <canvas id="source" hidden aria-label="Original image"></canvas>
+        </div>
+        <canvas id="detail" hidden aria-hidden="true"></canvas>
+      </div>
+      <div id="busy" role="status">Rendering...</div>
+    </div>
+    <figcaption id="metrics">
+      <span id="filename"></span><span id="usage"></span>
+      <div class="view-controls">
+        <label class="original"><input type="checkbox" id="original">Original</label>
+        <label title="Zoom at the mouse pointer"><input type="checkbox" id="wheel">Scroll to zoom</label>
+        <button type="button" aria-label="Zoom out" id="minus">−</button>
+        <button type="button" id="fit" title="Fit to window" aria-label="Fit to window">Fit</button>
+        <button type="button" aria-label="Zoom in" id="plus">+</button>
+      </div>
+    </figcaption>
+    <div id="swatches" class="pixel-only" aria-label="Pixel palette"></div>
+  </figure>
+  <p id="error" role="alert" hidden></p>
+</main>
+<div id="encoding" hidden role="status"><output id="progress"></output> <button type="button" id="cancel">Cancel</button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+.{
+    .name = .hascii,
+    .version = "0.0.0",
+    .fingerprint = 0x427d0170fbebbb06, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.18.0-dev.1298+4a0817482",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "web",
+        "tests",
+    },
+}
