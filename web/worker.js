@@ -1,6 +1,7 @@
 import {effect,toneImage} from './artwork.js';
 import {sampleImage,maxSide,scaledHeight} from './raster.js';
 import {pixelArt,indexedPNG,cssArt} from './pixel.js';
+import {trimRows,discordMessage} from './text.js';
 import {characterGroup} from './characters.js';
 import {trace,outputSize} from './vector.js';
 import {hex} from './geometry.js';
@@ -141,7 +142,7 @@ async function draw(wasm, image, job) {
   const line=compact?step*2:Math.max(1,Math.round(size*font.height/64));
   let columns, rows, width, suggestedColumns,maxColumns;
   if(compact){
-    const grid=wasm.textGrid(image.width,image.height,job.autoColumns?0:job.columns,job.gridLimit??job.limit,step);
+    const grid=wasm.textGrid(image.width,image.height,job.autoColumns?0:job.columns,job.gridLimit??0,step);
     if(!grid)throw Error('Invalid text dimensions.');
     [columns,rows,suggestedColumns,maxColumns]=new Uint32Array(wasm.memory.buffer,grid,4);
     width=columns*8;
@@ -171,7 +172,7 @@ async function draw(wasm, image, job) {
     const fg=cells[i+2],bg=cells[i+3],advance=cells[i+1];
     let symbol;
     if(compact){
-      symbol=String.fromCodePoint(cells[i]||32);
+      symbol=String.fromCodePoint(cells[i]||(dots?0x2800:32));
       if(!dots && symbol!==' ')used.add(symbol);
     }else{
       const contrast=Math.max(Math.abs((fg>>16)-(bg>>16)),
@@ -191,10 +192,13 @@ async function draw(wasm, image, job) {
     }
   }
   if(x||y!==height)throw Error('Incomplete layout.');
-  // An astral character consumes two UTF-16 units in the destination field.
-  if(compact && job.limit && text.length>job.limit){
+  if(compact)text=trimRows(text);
+  const message=job.discord?discordMessage(text):text;
+  if(compact && job.limit && message.length>job.limit){
     if(count===1)throw Error('Increase Max chars for this character set.');
-    return draw(wasm,image,{...job,gridLimit:Math.max(1,Math.floor((count+rows-1)*job.limit/text.length))});
+    // Only shrink after measuring the exported text. Each retry uses a smaller grid.
+    const gridLimit=Math.max(1,Math.floor((count+rows-1)*job.limit/message.length));
+    return draw(wasm,image,{...job,gridLimit});
   }
   let canvas=ink.finish(alpha);
   if(aa>1||height!==outputHeight){
@@ -206,7 +210,7 @@ async function draw(wasm, image, job) {
   if(alpha)maskImage(canvas,image);
   const textOutput={mode,outputWidth,text,compact,symbols,line:outputHeight/rows,size,width,scale,transparent:!!alpha,
     cells:compact?null:cells.slice(),mixed:mode==='ascii'&&/[^\x00-\x7f]/.test(text)};
-  const stats=compact?{columns,suggestedColumns,maxColumns,unique:dots?undefined:used.size,count:text.length}:
+  const stats=compact?{columns,suggestedColumns,maxColumns,unique:dots?undefined:used.size,count:message.length}:
     {width,used:used.size,mapped:font.count,widths:wasm.groupCount(),count};
   return {output:textOutput,...stats,backend,mode,rows,fontSize:size,outputWidth,bitmap:canvas.transferToImageBitmap(),
     candidates:dots?undefined:atlas.items.length-Number(compact)};
@@ -215,7 +219,8 @@ async function draw(wasm, image, job) {
 function markup(clipboard=false) {
   const escape = c => c.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const {cells,outputWidth,scale,width,line,size} = last;
-  const lines=[];
+  // HTML consumes a newline immediately after <pre>.
+  const lines=last.compact && last.text.startsWith('\n')?['\n']:[];
   if(last.mixed){
     // Isolate bidirectional scripts to preserve the left-to-right grid.
     const step=line/2;
@@ -338,6 +343,7 @@ async function exportCurrent(wasm,module,job){
       for(let i=0;i<indices.length;i++)pixels[i]=palette[indices[i]];
       return ansiBlob(wasm,width,height,true);
     }
+    case 'discord':return discordMessage(last.text);
     case 'txt':return last.text;
     default:return markup(job.export==='copy');
   }

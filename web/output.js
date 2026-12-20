@@ -6,6 +6,7 @@ import {schematic} from './schematic.js';
 const $ = id => document.getElementById(id);
 const copy = $('copy'), save = $('save');
 const labels = {
+  discord:['Discord','Code block'],
   gif:['Animation','GIF'],webp:['Animation','WebP'],animated:['Animated vector','SVG'],
   pngFrames:['PNG frames','ZIP'],svgFrames:['SVG frames','ZIP'],player:['Redstone player','SCHEM'],
   css:['Style sheet','CSS'], zip:['Paper layers','ZIP'],
@@ -35,7 +36,7 @@ export function closeMenus() {
   }
 }
 
-function menu(button,{mode,build,drawing,animated}) {
+function menu(button,{mode,build,drawing,animated,discord}) {
   const large=!!build?.tiles;
   const panel = $(button.getAttribute('aria-controls'));
   const copying = button === copy;
@@ -47,6 +48,7 @@ function menu(button,{mode,build,drawing,animated}) {
   save.parentElement.append(size);
   panel.replaceChildren();
   const keys=choices[mode][copying?0:1].split(' ');
+  if(copying&&discord)keys.unshift('discord');
   if(animated&&!copying){
     keys.push('gif','webp');
     if(drawing)keys.push('animated');
@@ -123,7 +125,7 @@ async function content(state, key, copying, fromWorker) {
     case 'csv': case 'schem': case 'litematic': return schematic(build,key);
     case 'equations': return equations;
     case 'svg': case 'source': return drawing;
-    case 'txt': return fromWorker(key);
+    case 'discord': case 'txt': return fromWorker(key);
     case 'ans': return fromWorker(key);
     case 'png':
       if(mode==='pixel')return fromWorker('png');

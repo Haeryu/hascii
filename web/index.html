@@ -84,14 +84,22 @@
       </div>
     </details>
     <label class="text-only">Preset
-      <select id="preset" title="Suggested sizes. Actual wrapping depends on the receiving app.">
-        <option value="kakao">카카오톡</option>
-        <option value="comment">댓글</option>
-        <option value="discord">Discord</option>
+      <select id="preset" title="Chat widths are estimates. Wrapping depends on screen width and font settings.">
         <option value="custom" selected>Custom</option>
+        <optgroup label="Columns">
+          <option value="tiny" data-cols="20">Tiny · 20</option>
+          <option value="small" data-cols="32">Small · 32</option>
+          <option value="medium" data-cols="48">Medium · 48</option>
+          <option value="large" data-cols="64">Large · 64</option>
+        </optgroup>
+        <optgroup label="Chat (est.)">
+          <option value="discord" data-cols="60" data-dots="48">Discord PC</option>
+          <option value="discord-mobile" data-cols="30" data-dots="24">Discord Mobile</option>
+          <option value="kakao" data-dots="24" hidden disabled>카카오톡</option>
+        </optgroup>
       </select>
     </label>
-    <label class="text-only" title="Includes spaces and line breaks. Leave empty for no limit.">Max chars
+    <label class="text-only" title="Includes line breaks and Discord code fences when selected. Leave empty for no limit.">Max chars
       <input id="limit" type="number" min="1" max="4294967295" placeholder="∞">
     </label>
     <label class="pixel-only">Palette

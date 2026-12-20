@@ -74,7 +74,8 @@ function renderOptions(){
     case 'color':return {width:+$('columns').value, size:+$('size').value, variable:$('spacing').value==='variable'};
     case 'ascii':case 'braille':return {
       size:+$('size').value,autoColumns:automaticColumns,columns:automaticColumns?0:+$('text-columns').value,
-      limit:+$('limit').value,...(mode==='ascii'?{letterGroups:characters.selected(),skip:[...characters.excluded]}:{})
+      limit:+$('limit').value,discord:$('preset').value.startsWith('discord'),
+      ...(mode==='ascii'?{letterGroups:characters.selected(),skip:[...characters.excluded]}:{})
     };
     case 'pixel':return {pixelWidth:+$('pixel-width').value,colors:+$('pixel-colors').value,
       palette:pixelPalettes.get($('pixel-palette').value),pixelDither:$('pixel-dither').selectedIndex};
@@ -454,7 +455,6 @@ face.onchange=async()=>{
   request();
 };
 $('original').onchange=e=>showSource(e.target.checked);
-const presets={kakao:[20,200],comment:[32,500],discord:[40,1000]};
 const textOptions={color:{size:12},ascii:{size:20},braille:{size:20}};
 const svgOptions={svg:{},lines:{}};
 let mode='color';
@@ -484,6 +484,8 @@ function changeStyle(next){
     const saved=textOptions[next];
     selected=face.value=saved.font??'CascadiaMono';
     if(next!=='color'){
+      const kakao=$('preset').querySelector('[value=kakao]');
+      kakao.hidden=kakao.disabled=next!=='braille';
       if(saved.grid)[$('preset').value,$('text-columns').value,$('limit').value,automaticColumns]=saved.grid;
       else autoColumns();
     }
@@ -511,10 +513,14 @@ $('pixel-palette').onchange=()=>{
 };
 $('pixel-dither').onchange=request;
 $('preset').onchange=()=>{
-  const preset=presets[$('preset').value];
-  automaticColumns=!preset;
-  if(preset)$('text-columns').value=preset[0];
-  $('limit').value=preset?.[1]??'';
+  const preset=$('preset').selectedOptions[0];
+  if(preset.value==='custom')autoColumns();
+  else{
+    automaticColumns=false;
+    const {cols,dots}=preset.dataset;
+    $('text-columns').value=mode==='braille'&&dots?dots:cols;
+    $('limit').value=preset.value.startsWith('discord')?2000:'';
+  }
   request();
 };
 for(const id of ['tone','spacing','face','dither','trace','grid','optimize'])$(id).onchange=request;
@@ -625,7 +631,7 @@ outputMenus(()=>{
   const key=selected;
   const suffix=source?.count>1?'-frame-'+(frameIndex+1):'';
   const base=fileName.replace(/\.[^.]*$/,'');
-  return {mode,build,drawing,equations,name:base+suffix,base,animated:source?.count>1,
+  return {mode,build,drawing,equations,name:base+suffix,base,animated:source?.count>1,discord:lastJob?.discord,
     width:+$('art-width').value,sourceWidth:original.width,sourceHeight:original.height,
     movie:exportMovie,font:()=>fontBytes(key)};
 },fromWorker,error);
