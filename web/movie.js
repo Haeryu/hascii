@@ -1,5 +1,5 @@
 import {maxZipEntries,zip} from './zip.js';
-import {maxPlayerFrames,redstonePlayer} from './schematic.js';
+import {checkPlayerSize,maxPlayerFrames,playerFormats,redstonePlayer} from './schematic.js';
 
 const little16=n=>[n&255,n>>8&255];
 const little24=n=>[...little16(n),n>>16&255];
@@ -70,13 +70,16 @@ async function paint(ctx,frame){
   finally{URL.revokeObjectURL(image.src)}
 }
 
-export async function encodeMovie(format,source,render,signal,compress){
+export async function encodeMovie(format,source,render,signal,compress,build){
   signal.throwIfAborted();
   const parts=[],durations=[];
   const archive=format.endsWith('Frames')?zip():null;
   // timing.json also occupies a ZIP directory entry.
   if(archive && source.count+1>maxZipEntries)throw Error('Archive exceeds ZIP32 capacity.');
-  if(format==='player' && source.count>maxPlayerFrames)throw Error('Animation exceeds the schematic dimensions.');
+  const player=playerFormats[format];
+  if(player && source.count>maxPlayerFrames)throw Error('Animation exceeds the schematic dimensions.');
+  // Undecoded frames still require at least one tick. Check exact timing again at export.
+  if(player==='nbt' && build)checkPlayerSize(build,source.count);
   let ctx,width,height,first;
   for(let index=0;index<source.count;index++){
     signal.throwIfAborted();
@@ -86,7 +89,7 @@ export async function encodeMovie(format,source,render,signal,compress){
       const duration=source.duration(index);
       durations.push(duration);
       const name='frame-'+String(index+1).padStart(5,'0');
-      if(format==='player'){
+      if(player){
         first??=frame.build;
         parts.push(frame.build.indices);
         continue;
@@ -120,7 +123,7 @@ export async function encodeMovie(format,source,render,signal,compress){
     signal.throwIfAborted();
     return archive.finish();
   }
-  if(format==='player')return redstonePlayer(first,parts,durations);
+  if(player)return redstonePlayer(first,parts,durations,player);
   if(format==='animated')return animatedSVG(width,height,parts,durations,loops);
   return format==='gif'?gif(width,height,loops,parts):webp(width,height,loops,parts);
 }

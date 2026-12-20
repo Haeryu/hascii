@@ -604,7 +604,7 @@ async function exportMovie(format,state) {
         Object.assign(result,size);
       }
       return result;
-    },controller.signal,packet=>fromWorker('gifPacket',packet));
+    },controller.signal,packet=>fromWorker('gifPacket',packet),state.build);
     controller.signal.throwIfAborted();
     return result;
   }finally{
@@ -632,9 +632,8 @@ function fromWorker(type,packet){
 
 outputMenus(()=>{
   const key=selected;
-  const suffix=source?.count>1?'-frame-'+(frameIndex+1):'';
-  const base=fileName.replace(/\.[^.]*$/,'');
-  return {mode,build,drawing,equations,name:base+suffix,base,animated:source?.count>1,discord:lastJob?.discord,
+  const base=fileName.replace(/\.[^.]*$/,'') || fileName;
+  return {mode,build,drawing,equations,base,animated:source?.count>1,discord:lastJob?.discord,
     width:+$('art-width').value,sourceWidth:original.width,sourceHeight:original.height,
     movie:exportMovie,font:()=>fontBytes(key)};
 },fromWorker,error);

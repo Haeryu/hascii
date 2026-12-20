@@ -18,6 +18,7 @@ const downsample = @import("downsample.zig");
 const matching = @import("minecraft/matching.zig");
 const blocks = @import("minecraft/blocks.zig");
 const schematic = @import("minecraft/schematic.zig");
+const Layout = @import("minecraft/Layout.zig");
 const Geometry = @import("Geometry.zig");
 
 const layer_words = @sizeOf(blocks.Layer) / @sizeOf(u32);
@@ -70,16 +71,26 @@ export fn projectBlocks(side: u32, states: u32, atlas_words: usize) usize {
     return @intFromPtr(&catalog_info);
 }
 
+export fn playerBlockLimit() u32 {
+    return Layout.player_block_limit;
+}
+
+export fn playerBlockCount(columns: u32, rows: u32, frames: u32, period: u32) u64 {
+    if (frames < 2 or @max(columns, rows, frames, period) > std.math.maxInt(u16)) return 0;
+    const plan = Layout.Plan.init(@intCast(columns), @intCast(rows), @intCast(frames), @intCast(period)) catch return 0;
+    return plan.player_blocks;
+}
+
 // A build must outlive the worker’s next render.
 export fn exportBuild(columns: u32, rows: u32, side: u32, version: u32, now: u64, format: u32, palette_count: u32, frame_count: u32) usize {
-    if (side >= 6 or format > 3 or palette_count > 65535 or columns == 0 or rows == 0 or columns > 65535 or rows > 65535 or columns * rows > memory.work.len) return 0;
-    const frames = if (format == 3) frame_count else 1;
-    const delays = if (format == 3) frame_count else 0;
-    if (frames == 0 or delays > memory.work.len or columns * rows > (memory.work.len - delays) / frames) return 0;
+    const kind = std.enums.fromInt(schematic.Format, format) orelse return 0;
+    if (side >= 6 or palette_count > 65535 or columns == 0 or rows == 0 or columns > 65535 or rows > 65535 or columns * rows > memory.work.len) return 0;
+    const frames = @max(frame_count, 1);
+    if (frame_count > memory.work.len or columns * rows > (memory.work.len - frame_count) / frames) return 0;
     const block_count = columns * rows * frames;
     const palette = std.heap.wasm_allocator.alloc(schematic.State, palette_count) catch return 0;
     defer std.heap.wasm_allocator.free(palette);
-    var names = std.mem.splitScalar(u8, std.mem.sliceAsBytes(memory.work[block_count + delays ..]), 0);
+    var names = std.mem.splitScalar(u8, std.mem.sliceAsBytes(memory.work[block_count + frame_count ..]), 0);
     for (palette) |*state| {
         state.* = .{ .name = names.next() orelse return 0, .properties = names.next() orelse return 0 };
     }
@@ -91,10 +102,10 @@ export fn exportBuild(columns: u32, rows: u32, side: u32, version: u32, now: u64
         .palette = palette,
         .version = version,
         .timestamp = now,
-        .ticks = memory.work[block_count..][0..delays],
+        .ticks = memory.work[block_count..][0..frame_count],
     };
     memory.clearResult();
-    memory.result = .fromOwnedSlice(scene.encode(std.heap.wasm_allocator, @fromBackingInt(format)) catch return 0);
+    memory.result = .fromOwnedSlice(scene.encode(std.heap.wasm_allocator, kind) catch return 0);
     return @intFromPtr(memory.result.items.ptr);
 }
 

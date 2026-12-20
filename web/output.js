@@ -1,12 +1,13 @@
 import {layerZip} from './zip.js';
 import {outputSize,resizeSVG} from './vector.js';
 import {mosaicPNG} from './mosaic-view.js';
-import {schematic} from './schematic.js';
+import {playerFormats,schematic,structureFilename} from './schematic.js';
 
 const $ = id => document.getElementById(id);
 const copy = $('copy'), save = $('save');
 const labels = {
   discord:['Discord','Code block'],
+  nbt:['Vanilla','NBT'],playerNbt:['Redstone player','NBT'],
   gif:['Animation','GIF'],webp:['Animation','WebP'],animated:['Animated vector','SVG'],
   pngFrames:['PNG frames','ZIP'],svgFrames:['SVG frames','ZIP'],player:['Redstone player','SCHEM'],
   css:['Style sheet','CSS'], zip:['Paper layers','ZIP'],
@@ -26,7 +27,7 @@ const choices = {
   pixel:     ['png rich code css ans', 'png ans html css'],
   svg:vectorFormats,
   fourier:   ['equations source rich code png', 'equations svg png html'],
-  minecraft: ['png rich code csv', 'litematic schem csv png html']
+  minecraft: ['png rich code csv', 'nbt litematic schem csv png html']
 };
 
 export function closeMenus() {
@@ -54,7 +55,7 @@ function menu(button,{mode,build,drawing,animated,discord}) {
     if(drawing)keys.push('animated');
     keys.push('pngFrames');
     if(drawing)keys.push('svgFrames');
-    if(build)keys.push('player');
+    if(build)keys.push(...Object.keys(playerFormats));
   }
   for(const key of keys){
     if(key==='gif')panel.append(document.createElement('hr'));
@@ -122,7 +123,7 @@ async function content(state, key, copying, fromWorker) {
   switch(key) {
     case 'zip': return layerZip(drawing);
     case 'css': return new Blob([await fromWorker('css')],{type:'text/css'});
-    case 'csv': case 'schem': case 'litematic': return schematic(build,key);
+    case 'nbt': case 'csv': case 'schem': case 'litematic': return schematic(build,key);
     case 'equations': return equations;
     case 'svg': case 'source': return drawing;
     case 'discord': case 'txt': return fromWorker(key);
@@ -161,9 +162,9 @@ async function clipboard(key,value) {
   await navigator.clipboard.write([new ClipboardItem(formats)]);
 }
 
-export function download(file,name) {
+function download(file,base,ext) {
   const a=document.createElement('a');
-  a.download=name;
+  a.download=ext==='nbt'?structureFilename(base):base+'.'+ext;
   a.href=URL.createObjectURL(file);
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
@@ -193,10 +194,10 @@ export function outputMenus(getState,fromWorker,error) {
       button.focus();
       exporting=true;
       try {
-        const animation={gif:'gif',webp:'webp',animated:'svg',pngFrames:'zip',svgFrames:'zip',player:'schem'}[key];
+        const animation=playerFormats[key]??{gif:'gif',webp:'webp',animated:'svg',pngFrames:'zip',svgFrames:'zip'}[key];
         if(animation){
           const result=await state.movie(key,state);
-          download(result,state.base+'-hascii-'+key+'.'+animation);
+          download(result,state.base,animation);
           return;
         }
         const value=content(state,key,button===copy,fromWorker);
@@ -209,7 +210,7 @@ export function outputMenus(getState,fromWorker,error) {
           const result=await value;
           const ext=key==='equations'?'txt':key;
           const file=result instanceof Blob?result:new Blob([result],{type:(ext==='html'?'text/html':'text/plain')+';charset=utf-8'});
-          download(file,state.name+'-hascii.'+ext);
+          download(file,state.base,ext);
         }
       }catch(e){
         if(e.name==='AbortError')return;

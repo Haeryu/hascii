@@ -28,7 +28,7 @@ test('invalid allocation sizes do not prevent a subsequent small render', () => 
 });
 
 test('oversized frame archives and players fail before rendering the first frame', async () => {
-  for (const [format,count] of [['pngFrames',65535],['svgFrames',65535],['player',65534]]) {
+  for (const [format,count] of [['pngFrames',65535],['svgFrames',65535],['player',65534],['playerNbt',65534]]) {
     await assert.rejects(encodeMovie(format,{count},()=>assert.fail('unexpected render'),
       new AbortController().signal), /ZIP32|schematic dimensions/);
   }
@@ -330,6 +330,7 @@ test('the animated schematic contains a lever and only local clone commands',asy
   const blob=await redstonePlayer(build,[Uint32Array.of(0,0xffffffff),Uint32Array.of(0xffffffff,0)],[100,150]);
   const data=gunzipSync(new Uint8Array(await blob.arrayBuffer())).toString('latin1');
   assert.match(data,/minecraft:lever/);
+  assert.match(data,/minecraft:white_concrete/);
   assert.match(data,/minecraft:repeating_command_block/);
   assert.match(data,/minecraft:chain_command_block/);
   assert.equal(data.match(/execute if block /g).length,2);

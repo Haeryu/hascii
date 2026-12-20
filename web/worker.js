@@ -5,6 +5,7 @@ import {trimRows,discordMessage} from './text.js';
 import {characterGroup} from './characters.js';
 import {trace,outputSize} from './vector.js';
 import {hex} from './geometry.js';
+import {playerFormats} from './schematic.js';
 import {buildMosaic} from './minecraft.js';
 import {createGPU,releaseGPU} from './gpu.js';
 import {matchGPU} from './color-gpu.js';
@@ -390,7 +391,7 @@ self.onmessage=async({data:job})=>{
     const transfer=[];
     const {output:exportData,...output}=result;
     if(job.batch){
-      if(job.batch==='player'){
+      if(playerFormats[job.batch]){
         delete output.bitmap;
         if(!cached)result.bitmap.close();
         output.build={...result.build,tiles:undefined};

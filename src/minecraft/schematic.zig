@@ -22,8 +22,9 @@ pub const Build = struct {
 
     pub fn encode(self: *const Build, allocator: std.mem.Allocator, format: Format) ![]u8 {
         if (self.columns == 0 or self.rows == 0 or self.indices.len > std.math.maxInt(i32)) return error.InvalidSize;
-        if (format == .player and self.ticks.len < 2) return error.InvalidSize;
-        if (format != .player and (self.ticks.len != 0 or @as(usize, self.columns) * self.rows != self.indices.len)) return error.InvalidSize;
+        if (self.ticks.len == 0) {
+            if (format == .player or @as(usize, self.columns) * self.rows != self.indices.len) return error.InvalidSize;
+        } else if (format != .player and format != .nbt) return error.InvalidSize;
         var data: std.Io.Writer.Allocating = .init(allocator);
         errdefer data.deinit();
         if (format == .csv) {
@@ -31,11 +32,12 @@ pub const Build = struct {
         } else {
             var arena: std.heap.ArenaAllocator = .init(allocator);
             defer arena.deinit();
-            const layout: Layout = try .arrange(arena.allocator(), self);
+            const layout: Layout = try .arrange(arena.allocator(), self, format);
             const nbt: Nbt = .{ .out = &data.writer };
             try nbt.tag(.compound, "");
             switch (format) {
                 .schem, .player => try nbt.sponge(&layout, self.version),
+                .nbt => try nbt.structure(&layout, self.version),
                 .litematic => try nbt.litematica(&layout, self.version, self.timestamp),
                 .csv => unreachable,
             }
@@ -45,7 +47,7 @@ pub const Build = struct {
     }
 };
 
-pub const Format = enum(u32) { schem, litematic, csv, player };
+pub const Format = enum(u32) { schem, litematic, csv, player, nbt };
 
 const Material = struct {
     name: []const u8,
@@ -123,16 +125,73 @@ const Nbt = struct {
         try self.text(value);
     }
 
-    fn position(self: Nbt, name: []const u8, xyz: Layout.Position) !void {
+    fn positionCompound(self: Nbt, name: []const u8, xyz: Layout.Position) !void {
         try self.tag(.compound, name);
         for ([3][]const u8{ "x", "y", "z" }, xyz) |axis, coordinate| try self.number(axis, @intCast(coordinate));
         try self.end();
     }
 
-    fn list(self: Nbt, name: []const u8, count: u32) !void {
+    fn list(self: Nbt, name: []const u8, element: Tag, count: u32) !void {
         try self.tag(.list, name);
-        try self.out.writeByte(@backingInt(Tag.compound));
+        try self.out.writeByte(@backingInt(element));
         try self.out.writeInt(u32, count, .big);
+    }
+
+    fn palette(self: Nbt, name: []const u8, states: []const State, modern: bool) !void {
+        try self.list(name, .compound, @intCast(states.len));
+        for (states) |*state| {
+            try self.string(if (modern) "id" else "Name", state.name);
+            if (state.properties.len != 0) {
+                try self.tag(.compound, if (modern) "properties" else "Properties");
+                var properties = std.mem.splitScalar(u8, state.properties, ',');
+                while (properties.next()) |pair| {
+                    const pos = std.mem.indexOfScalar(u8, pair, '=') orelse return error.InvalidState;
+                    try self.string(pair[0..pos], pair[pos + 1 ..]);
+                }
+                try self.end();
+            }
+            try self.end();
+        }
+    }
+
+    fn commandData(self: Nbt, command_text: []const u8, automatic: bool) !void {
+        try self.string("Command", command_text);
+        try self.tag(.byte, "auto");
+        try self.out.writeByte(@intFromBool(automatic));
+        try self.tag(.byte, "TrackOutput");
+        try self.out.writeByte(0);
+    }
+
+    fn positionList(self: Nbt, name: []const u8, xyz: Layout.Position) !void {
+        try self.list(name, .int, 3);
+        for (xyz) |coordinate| try self.out.writeInt(u32, coordinate, .big);
+    }
+
+    fn structure(self: Nbt, layout: *const Layout, version: u32) !void {
+        try self.number("DataVersion", version);
+        try self.positionList("size", layout.size);
+        const block_state_id_version = 5009; // Java 26.3 snapshot 7
+        try self.palette("palette", layout.states, version >= block_state_id_version);
+
+        // Keep air inside cloned rectangles so a transparent pixel erases the previous frame.
+        try self.list("blocks", .compound, layout.placed);
+        var command_index: usize = 0;
+        for (layout.ids, 0..) |id, index| {
+            if (id == 0 and layout.positions.len == 0) continue;
+            const position = layout.positionAt(index);
+            try self.positionList("pos", position);
+            try self.number("state", id);
+            if (command_index < layout.commands.len and std.mem.eql(u16, &position, &layout.commands[command_index].position)) {
+                try self.tag(.compound, "nbt");
+                try self.string("id", "minecraft:command_block");
+                try self.commandData(layout.commands[command_index].text, command_index != 0);
+                try self.end();
+                command_index += 1;
+            }
+            try self.end();
+        }
+        if (command_index != layout.commands.len) return error.InvalidState;
+        try self.list("entities", .compound, 0);
     }
 
     fn sponge(self: Nbt, layout: *const Layout, version: u32) !void {
@@ -167,18 +226,14 @@ const Nbt = struct {
         if (length > std.math.maxInt(i32)) return error.InvalidSize;
         try self.out.writeInt(u32, @intCast(length), .big);
         for (layout.ids) |id| try self.out.writeUleb128(id);
-        try self.list("BlockEntities", @intCast(layout.commands.len));
+        try self.list("BlockEntities", .compound, @intCast(layout.commands.len));
         for (layout.commands, 0..) |*command, index| {
             try self.tag(.ints, "Pos");
             try self.out.writeInt(u32, 3, .big);
             for (command.position) |coordinate| try self.out.writeInt(u32, @intCast(coordinate), .big);
             try self.string("Id", "minecraft:command_block");
             try self.tag(.compound, "Data");
-            try self.string("Command", command.text);
-            try self.tag(.byte, "auto");
-            try self.out.writeByte(@intFromBool(index != 0));
-            try self.tag(.byte, "TrackOutput");
-            try self.out.writeByte(0);
+            try self.commandData(command.text, index != 0);
             try self.end();
             try self.end();
         }
@@ -201,26 +256,13 @@ const Nbt = struct {
             try self.tag(.long, name);
             try self.out.writeInt(u64, now, .big);
         }
-        try self.position("EnclosingSize", layout.size);
+        try self.positionCompound("EnclosingSize", layout.size);
         try self.end();
         try self.tag(.compound, "Regions");
         try self.tag(.compound, "art");
-        try self.position("Position", .{ 0, 0, 0 });
-        try self.position("Size", layout.size);
-        try self.list("BlockStatePalette", @intCast(layout.states.len));
-        for (layout.states) |*state| {
-            try self.string("Name", state.name);
-            if (state.properties.len != 0) {
-                try self.tag(.compound, "Properties");
-                var properties = std.mem.splitScalar(u8, state.properties, ',');
-                while (properties.next()) |pair| {
-                    const pos = std.mem.indexOfScalar(u8, pair, '=') orelse return error.InvalidState;
-                    try self.string(pair[0..pos], pair[pos + 1 ..]);
-                }
-                try self.end();
-            }
-            try self.end();
-        }
+        try self.positionCompound("Position", .{ 0, 0, 0 });
+        try self.positionCompound("Size", layout.size);
+        try self.palette("BlockStatePalette", layout.states, false);
         try self.tag(.longs, "BlockStates");
         // Litematica permits a palette index to span two words.
         const bits: u8 = @intCast(@max(2, @bitSizeOf(usize) - @clz(layout.states.len - 1)));
@@ -238,7 +280,7 @@ const Nbt = struct {
             }
         }
         if (used > 0) try self.out.writeInt(u64, word, .big);
-        for ([4][]const u8{ "Entities", "TileEntities", "PendingBlockTicks", "PendingFluidTicks" }) |name| try self.list(name, 0);
+        for ([4][]const u8{ "Entities", "TileEntities", "PendingBlockTicks", "PendingFluidTicks" }) |name| try self.list(name, .compound, 0);
         try self.end();
         try self.end();
     }
@@ -252,7 +294,7 @@ test "raster goes to XZY without holes or reflections for all six faces" {
         const scene: Build = .{ .columns = 3, .rows = 2, .side = @fromBackingInt(@intCast(i)), .indices = &.{ 0, 1, 2, 3, 4, 5 }, .palette = &palette, .version = 1, .timestamp = 0, .ticks = &.{} };
         var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer arena.deinit();
-        const layout = try Layout.arrange(arena.allocator(), &scene);
+        const layout = try Layout.arrange(arena.allocator(), &scene, .schem);
         try std.testing.expectEqual(size, layout.size);
         try std.testing.expectEqualSlices(u32, &ids, layout.ids);
     }
@@ -263,7 +305,7 @@ test "air occupies a position but contributes no material" {
     const scene: Build = .{ .columns = 3, .rows = 2, .side = .south, .indices = &.{ matching.air, 0, 0, 0, matching.air, 1 }, .palette = &palette, .version = 1, .timestamp = 123, .ticks = &.{} };
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const layout = try Layout.arrange(arena.allocator(), &scene);
+    const layout = try Layout.arrange(arena.allocator(), &scene, .schem);
     try std.testing.expectEqualSlices(u32, &.{ 1, 0, 2, 0, 1, 1 }, layout.ids);
     const csv = try scene.encode(std.testing.allocator, .csv);
     defer std.testing.allocator.free(csv);
