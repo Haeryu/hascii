@@ -93,7 +93,7 @@ function renderOptions(){
 
 async function fontBytes(key) {
   if (!fonts.has(key)) {
-    const response = await fetch('./fonts/'+key+'.ttf');
+    const response = await fetch(`./fonts/${key}.ttf`);
     if (!response.ok) throw Error('Unable to load the typeface.');
     fonts.set(key,await response.blob());
   }
@@ -456,6 +456,8 @@ face.onchange=async()=>{
 };
 $('original').onchange=e=>showSource(e.target.checked);
 const textOptions={color:{size:12},ascii:{size:20},braille:{size:20}};
+const kakao=new Option('카카오톡','kakao');
+kakao.dataset.dots='24';
 const svgOptions={svg:{},lines:{}};
 let mode='color';
 function changeStyle(next){
@@ -470,6 +472,9 @@ function changeStyle(next){
   }
   currentStyle=next;
   next=next==='lines'?'svg':next;
+  // Native iOS pickers can still list hidden options.
+  if(next==='braille')$('chat-presets').append(kakao);
+  else kakao.remove();
   $('art-width').value=widths.get(currentStyle)??defaultWidth??'';
   if(next==='svg'){
     const saved=svgOptions[currentStyle];
@@ -484,8 +489,6 @@ function changeStyle(next){
     const saved=textOptions[next];
     selected=face.value=saved.font??'CascadiaMono';
     if(next!=='color'){
-      const kakao=$('preset').querySelector('[value=kakao]');
-      kakao.hidden=kakao.disabled=next!=='braille';
       if(saved.grid)[$('preset').value,$('text-columns').value,$('limit').value,automaticColumns]=saved.grid;
       else autoColumns();
     }

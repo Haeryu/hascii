@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>ฅ^•ﻌ•^ฅ hascii</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <main>
@@ -92,10 +92,9 @@
           <option value="medium" data-cols="48">Medium · 48</option>
           <option value="large" data-cols="64">Large · 64</option>
         </optgroup>
-        <optgroup label="Chat (est.)">
+        <optgroup id="chat-presets" label="Chat (est.)">
           <option value="discord" data-cols="60" data-dots="48">Discord PC</option>
           <option value="discord-mobile" data-cols="30" data-dots="24">Discord Mobile</option>
-          <option value="kakao" data-dots="24" hidden disabled>카카오톡</option>
         </optgroup>
       </select>
     </label>
@@ -255,6 +254,6 @@
   <p id="error" role="alert" hidden></p>
 </main>
 <div id="encoding" hidden role="status"><output id="progress"></output> <button type="button" id="cancel">Cancel</button></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>

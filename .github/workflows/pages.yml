@@ -39,6 +39,8 @@ jobs:
           zig fmt --check build.zig src
           zig build web test --summary all
           node --test tests/*.mjs
+      - name: Version browser assets
+        run: node .github/version-assets.mjs "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event.repository.private == false && github.ref == 'refs/heads/main'
         with:
