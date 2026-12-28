@@ -40,15 +40,18 @@ body:not(.pixel) .pixel-only, body:not(.compact) .text-only, .compact .color-onl
 .compact #preset { width:120px }
 .compact #characters summary { padding-inline:5px; font-size:14px }
 .compact #size,.compact #text-columns { width:46px }
-.dimension, #frames, .view-controls { display:flex; align-items:center; gap:4px }
+.dimension, .timeline, .view-controls { display:flex; align-items:center; gap:4px }
 .small { padding:2px 6px; height:25px; font-size:13px }
 .controls input[type=range] { width:94px; vertical-align:middle; margin:0 3px }
 .controls output { display:inline-block; font:13px monospace; width:3ch; text-align:right }
 .controls input[type=checkbox], .view-controls input { vertical-align:-1px; margin:0 5px 0 0 }
-#frames { margin:0 0 9px; gap:7px }
-#frames button, .view-controls button { padding:1px 6px; min-width:25px; height:23px; line-height:17px }
-#frame { flex:1; min-width:0 }
-#frame-number { font:13px monospace }
+.timeline { margin:0 0 9px; gap:7px }
+.timeline button, .view-controls button { padding:1px 6px; min-width:25px; height:23px; line-height:17px }
+.timeline input[type=range] { flex:1; min-width:0 }
+#frame-number, #source-total { font:13px monospace; white-space:nowrap }
+#source-frames:not([hidden]) + #frames > label:first-child { min-width:44px }
+#source-thumb { display:block; width:30px; height:30px; cursor:pointer }
+#source-index { width:5ch; height:18px }
 #viewport { position:relative; width:100%; overflow:hidden; height:min(70vh,590px); user-select:none }
 #layer { position:absolute; left:0; top:0 }
 #layer > * { width:100%; height:100%; display:block }
@@ -112,6 +115,8 @@ figcaption { display:flex; align-items:center; gap: 6px 15px; padding:6px 0; fon
 button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus-visible { outline:2px solid navy; outline-offset:2px }
 #error { color: #a00; }
 @media (max-width: 680px) {
+  .timeline { gap:4px }
+  #source-total, #frame-number { font-size:12px }
   body { margin: 8px; }
   header { gap: 5px; }
   h1 { font-size: 24px; }
@@ -163,7 +168,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus
 #clear-sound { max-width:min(240px,90vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sound-hint { font-size:14px; color:#555 }
 #clip-loop { vertical-align:middle; margin:0 4px 0 0 }
-#frame-number { white-space:nowrap }
 .sort #formats button { width:244px; max-width:calc(100vw - 40px) }
 .sort #encoding { white-space:nowrap; max-width:calc(100vw - 28px) }
 @media (max-width:480px) {

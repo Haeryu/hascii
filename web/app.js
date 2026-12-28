@@ -25,6 +25,7 @@ const canvas = $('picture'), original = $('source'), face = $('font');
 const vector=$('vector'),plate=$('plate');
 const view=preview();
 let resetView=true, source, frameIndex=0, pendingExport, decodedFrame;
+let decoding=false,sourceSeek=false;
 let clip,clipIndex=0,playback,seed=Math.floor(Math.random()*2**32);
 let painting,paintSeed=1;
 let fixedSlices=false,manualSlices=96;
@@ -54,7 +55,9 @@ function error(message) {
   $('error').hidden = false;
 }
 function busy(value) {
+  value ||= decoding;
   if(value)closeMenus();
+  $('frames').inert=generated()&&value;
   $('busy').hidden=!value||playing;
   plate.setAttribute('aria-busy',String(value));
   const disabled=!ready||value;
@@ -164,6 +167,7 @@ async function dispatch() {
   if(generated()){
     pause();
     const id=revision;
+    const position=sourceSeek&&clip?clipIndex/(clip.count-1):null;
     sent=true;
     lastKey=lastJob=equations=build=drawing=null;
     try{
@@ -186,7 +190,9 @@ async function dispatch() {
       canvas.hidden=false;
       $('filename').textContent=fileName+' · '+original.width+' × '+original.height;
       delete $('metrics').dataset.result;
-      showClip(index);
+      showClip(position==null?index:Math.round(position*(clip.count-1)));
+      sourceSeek=false;
+      view.original($('original').checked);
       view.update(clip.width,clip.height,null,resetView);
       resetView=false;
       ready=true;
@@ -473,20 +479,48 @@ function showSource(on) {
   view.original(on||waiting);
 }
 
-function frameControls(index) {
-  const count=(clip??source).count;
-  $('frames').hidden=count<2;
-  $('frame').max=count;
-  $('frame').value=index+1;
-  $('frame-number').value=(index+1)+' / '+count;
-  $('previous').disabled=index===0;
-  $('next').disabled=index+1===count;
+function positionControls(prefix,index,count){
+  const slider=$(prefix+'frame');
+  slider.max=count;
+  slider.value=index+1;
+  $(prefix+'previous').disabled=index===0;
+  $(prefix+'next').disabled=index+1===count;
 }
 
-async function displayFrame(index, file) {
+function frameControls(index){
+  const count=(clip??source).count;
+  $('frames').hidden=count<2;
+  positionControls('',index,count);
+  $('frame-number').value=(index+1)+' / '+count;
+}
+
+function sourcePosition(index){
+  positionControls('source-',index,source.count);
+  $('source-index').max=source.count;
+  $('source-index').value=index+1;
+  $('source-total').textContent='/ '+source.count;
+}
+
+function sourceControls(){
+  const visible=generated()&&source?.count>1;
+  $('source-frames').hidden=!visible;
+  $('frame-label').textContent=visible?'Effect':'Frame';
+  if(!generated()&&source)frameControls(frameIndex);
+  else if(!clip)$('frames').hidden=true;
+  if(!visible)return;
+  sourcePosition(frameIndex);
+  const thumb=$('source-thumb'),ctx=thumb.getContext('2d');
+  const scale=Math.min(thumb.width/original.width,thumb.height/original.height);
+  const w=original.width*scale,h=original.height*scale;
+  ctx.clearRect(0,0,thumb.width,thumb.height);
+  ctx.drawImage(original,(thumb.width-w)/2,(thumb.height-h)/2,w,h);
+}
+
+async function displayFrame(index, file, event) {
   const token=++loading;
   frameStarted=performance.now();
   let next=file?null:source;
+  decoding=true;
   busy(true);
   try {
     if(file)next=await openSource(file.blob);
@@ -509,13 +543,18 @@ async function displayFrame(index, file) {
       showSource(false);
     }
     frameIndex=index;
-    if(!generated())frameControls(index);
+    decoding=false;
+    sourceSeek=generated()&&!file;
+    sourceControls();
+    if(sourceSeek)view.original(true);
     imageID++;
-    request();
+    request(event);
   } catch(e) {
     if(token!==loading)return;
+    decoding=false;
     pause();
-    if(source)frameControls(clip?clipIndex:frameIndex);
+    sourceControls();
+    view.original($('original').checked);
     busy(false);
     error(file?'This image could not be decoded.':'This frame could not be decoded.');
   } finally {
@@ -527,6 +566,17 @@ function openImage(blob,name) {
   pause();
   return displayFrame(0,{blob,name});
 }
+
+function selectSource(index,event){
+  pause();
+  stopListening();
+  sourcePosition(index);
+  displayFrame(index,null,event);
+}
+$('source-frame').oninput=e=>selectSource(+e.target.value-1,e);
+$('source-index').onchange=e=>selectSource(e.target.value===''?frameIndex:normalize(e.target)-1);
+$('source-previous').onclick=()=>selectSource(+$('source-frame').value-2);
+$('source-next').onclick=()=>selectSource(+$('source-frame').value);
 
 $('frame').oninput=()=>{
   pause();
@@ -609,7 +659,7 @@ function changeStyle(next){
   stopListening();
   clip=null;
   painting=null;
-  if(source)frameControls(frameIndex);
+  sourceSeek=false;
   if(currentStyle){
     widths.set(currentStyle,$('art-width').value);
     if(mode in textOptions){
@@ -644,6 +694,7 @@ function changeStyle(next){
   $('reset-light').hidden=next!=='foil'||!light;
   document.body.classList.remove(mode,'compact','pixel');
   mode=next;
+  sourceControls();
   $('characters').hidden=mode!=='ascii';
   const art=!(mode in textOptions);
   if(art) document.body.classList.add(mode);
