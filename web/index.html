@@ -39,6 +39,7 @@
         <option value="svg">SVG</option>
         <option value="mosaic">Mosaic</option>
         <option value="print">Print</option>
+        <option value="sort">Sorting</option>
         <option value="fourier">Fourier</option>
         <option value="minecraft">Minecraft</option>
       </select>
@@ -56,6 +57,22 @@
         <option value="comics">Comics</option>
       </select></label>
     <span id="effect-tools"></span>
+    <span id="sort-controls" hidden>
+      <label>Algorithm
+        <select id="sort-algorithm"></select>
+      </label>
+      <span class="dimension">
+        <select id="sort-axis" aria-label="Slice direction">
+          <option value="columns">Columns</option>
+          <option value="rows">Rows</option>
+        </select>
+        <input id="sort-slices" aria-label="Number of slices" type="number" min="2" max="512" value="96">
+        <button id="shuffle" type="button" class="small">Shuffle</button>
+      </span>
+      <label>Duration <input id="sort-seconds" type="number" min="2" max="30" value="8"> s</label>
+      <label><input id="sort-bars" type="checkbox" checked>Bars</label>
+      <label><input id="sort-highlight" type="checkbox" checked>Highlight</label>
+    </span>
     <button id="reset-light" type="button" class="small" hidden>Reset light</button>
     <div class="font type-only"><label for="font">Font</label>
       <select id="font">
@@ -219,6 +236,21 @@
     </label>
   </div>
 
+  <div id="sort-sound" class="controls" hidden>
+    <label>Sound
+      <select id="sort-audio">
+        <option value="beeps">Beeps</option>
+        <option value="sample">Pitched sample</option>
+        <option value="track">Backing track</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    <input id="sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" hidden>
+    <button type="button" id="open-sound" class="small">Open audio...</button>
+    <button type="button" id="clear-sound" class="small" hidden></button>
+    <label>Volume <input id="sort-volume" type="range" min="0" max="100" value="40"></label>
+    <span id="sound-hint"></span>
+  </div>
   <div id="frames" hidden>
     <label for="frame">Frame</label>
     <button id="play" type="button" aria-label="Play" title="Play">▶</button>
@@ -226,6 +258,7 @@
     <input id="frame" type="range" min="1" max="1" value="1">
     <button id="next" type="button" aria-label="Next frame">›</button>
     <output for="frame" id="frame-number"></output>
+    <label id="sort-loop-label" hidden><input id="sort-loop" type="checkbox">Loop</label>
   </div>
   <figure>
     <div id="plate" aria-busy="true">

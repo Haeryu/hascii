@@ -5,8 +5,12 @@ import {openSource} from './frames.js';
 import {outputSize,resizeSVG} from './vector.js';
 import {outputMenus, closeMenus} from './output.js';
 import {palettePicker} from './palette.js';
+import {algorithms,sortingClip,frameMs} from './sorting.js';
+import {videoFormats,playSort,soundControls} from './sort-sound.js';
 
 const $ = id => document.getElementById(id);
+for(const [id,name] of algorithms)$('sort-algorithm').add(new Option(name,id));
+$('sort-algorithm').value='quick';
 const pixelPalettes = new Map();
 for (const preset of await (await fetch('./pixel-palettes.json')).json()) {
   const {name, colors} = preset;
@@ -19,6 +23,9 @@ const canvas = $('picture'), original = $('source'), face = $('font');
 const vector=$('vector'),plate=$('plate');
 const view=preview();
 let resetView=true, source, frameIndex=0, pendingExport, decodedFrame;
+let sortClip,sortIndex=0,sortPlayback,seed=Math.floor(Math.random()*2**32);
+const loadSound=soundControls(pause,error);
+$('sound-hint').textContent=videoFormats.length?'Save as '+videoFormats.map(key=>key==='mp4'?'MP4':'WebM').join(' / ')+' for sound':'Video unavailable · sound in preview only';
 const cachedFrames=new Set();
 const fonts = new Map();
 const bitmaps = canvas.getContext('bitmaprenderer');
@@ -107,6 +114,36 @@ async function fontBytes(key) {
 
 async function dispatch() {
   pending = false;
+  if(mode==='sort'){
+    pause();
+    lastKey=lastJob=equations=build=drawing=null;
+    try{
+      const rows=$('sort-axis').value==='rows',width=+$('art-width').value;
+      const slices=$('sort-slices');
+      slices.max=Math.max(2,Math.min(512,rows?Math.round(width*original.height/original.width):width));
+      slices.value=normalize(slices);
+      sortClip=sortingClip(original,width,{
+        algorithm:$('sort-algorithm').value,rows,slices:+slices.value,seconds:+$('sort-seconds').value,
+        seed,bars:$('sort-bars').checked,highlight:$('sort-highlight').checked
+      });
+      if(vector.src)URL.revokeObjectURL(vector.src);
+      vector.removeAttribute('src');
+      vector.hidden=true;
+      canvas.hidden=false;
+      $('filename').textContent=fileName+' · '+original.width+' × '+original.height;
+      delete $('metrics').dataset.result;
+      showSort(0);
+      view.update(sortClip.width,sortClip.height,null,resetView);
+      resetView=false;
+      ready=true;
+      busy(false);
+    }catch(e){
+      sortClip=null;
+      $('frames').hidden=true;
+      failed(e.message);
+    }
+    return;
+  }
   if (mode==='minecraft' && !jar) {
     ready=false;
     $('filename').textContent=fileName+' · '+original.width+' × '+original.height;
@@ -191,6 +228,18 @@ function failed(message) {
   flush();
 }
 
+function displayBitmap(bitmap){
+  if(canvas.width!==bitmap.width)canvas.width=bitmap.width;
+  if(canvas.height!==bitmap.height)canvas.height=bitmap.height;
+  if(bitmaps)bitmaps.transferFromImageBitmap(bitmap);
+  else{
+    const ctx=canvas.getContext('2d');
+    ctx.globalCompositeOperation='copy';
+    ctx.drawImage(bitmap,0,0);
+    bitmap.close();
+  }
+}
+
 worker.onerror = () => failed('Renderer unavailable. Open the site through zig build serve.');
 worker.onmessage = async ({data}) => {
   if(data.characters){
@@ -239,13 +288,7 @@ worker.onmessage = async ({data}) => {
     if (pending) return flush();
   } else {
     vector.removeAttribute('src');
-    if(canvas.width!==bitmap.width)canvas.width=bitmap.width;
-    if(canvas.height!==bitmap.height)canvas.height=bitmap.height;
-    if (bitmaps) bitmaps.transferFromImageBitmap(bitmap);
-    else {
-      canvas.getContext('2d').drawImage(bitmap,0,0);
-      bitmap.close();
-    }
+    displayBitmap(bitmap);
   }
   canvas.hidden=!!svg;
   vector.hidden=!svg;
@@ -306,23 +349,54 @@ function resetWidths() {
   $('reset-light').hidden=true;
 }
 
+function showSort(index){
+  sortIndex=index;
+  const frame=sortClip.frames[index];
+  displayBitmap(sortClip.bitmap(index));
+  frameControls(index);
+  const action=frame.placements==null?frame.comparisons.toLocaleString()+' comparisons':frame.placements.toLocaleString()+' placements';
+  $('usage').textContent=action+' · '+frame.writes.toLocaleString()+' writes';
+}
+
+async function runSort(){
+  const controller=sortPlayback=new AbortController();
+  const {signal}=controller;
+  try{
+    showSource(false);
+    let from=sortIndex===sortClip.count-1?0:sortIndex;
+    do{
+      await playSort(sortClip,from,showSort,signal);
+      signal.throwIfAborted();
+      showSort(sortClip.count-1);
+      from=0;
+    }while($('sort-loop').checked);
+  }catch(e){
+    if(!signal.aborted)error(e.message);
+  }finally{
+    if(sortPlayback===controller)pause();
+  }
+}
+
 function setPlaying(active){
   playing=active;
   clearTimeout(playbackTimer);
+  sortPlayback?.abort();
+  sortPlayback=null;
   const play=$('play');
   play.textContent=active?'Ⅱ':'▶';
   play.title=active?'Pause':'Play';
   play.setAttribute('aria-label',play.title);
-  if(active){frameStarted=performance.now();queuePlayback()}
+  if(active&&sortClip)runSort();
+  else if(active){frameStarted=performance.now();queuePlayback()}
 }
 function pause(){if(playing)setPlaying(false)}
 function queuePlayback(){
   clearTimeout(playbackTimer);
-  if(!playing||sent||pending||source.count<2)return;
+  if(!playing||sortClip||sent||pending||source.count<2)return;
   const remaining=source.duration(frameIndex)-(performance.now()-frameStarted);
   playbackTimer=setTimeout(()=>displayFrame((frameIndex+1)%source.count),Math.max(0,remaining));
 }
-$('play').onclick=()=>setPlaying(!playing&&source?.count>1);
+$('play').onclick=()=>setPlaying(!playing&&(sortClip??source)?.count>1);
 for(const id of ['copy','save'])$(id).addEventListener('pointerdown',pause);
 
 function showSource(on) {
@@ -333,7 +407,7 @@ function showSource(on) {
 }
 
 function frameControls(index) {
-  const count=source.count;
+  const count=(sortClip??source).count;
   $('frames').hidden=count<2;
   $('frame').max=count;
   $('frame').value=index+1;
@@ -368,13 +442,13 @@ async function displayFrame(index, file) {
       showSource(false);
     }
     frameIndex=index;
-    frameControls(index);
+    if(mode!=='sort')frameControls(index);
     imageID++;
     request();
   } catch(e) {
     if(token!==loading)return;
     pause();
-    if(source)frameControls(frameIndex);
+    if(source)frameControls(sortClip?sortIndex:frameIndex);
     busy(false);
     error(file?'This image could not be decoded.':'This frame could not be decoded.');
   } finally {
@@ -390,6 +464,7 @@ function openImage(blob,name) {
 $('frame').oninput=()=>{
   pause();
   const index=+$('frame').value-1;
+  if(sortClip)return showSort(index);
   frameControls(index);
   displayFrame(index);
 };
@@ -399,7 +474,9 @@ $('next').onclick=()=>{ $('frame').stepUp(); $('frame').oninput(); };
 function useFile(file) {
   if (!file||encoding) return;
   pause();
-  if (/\.jar$/i.test(file.name)) {
+  if(mode==='sort'&&(file.type.startsWith('audio/')||/\.(mp3|wav|ogg|m4a|flac)$/i.test(file.name))){
+    loadSound(file);
+  } else if (/\.jar$/i.test(file.name)) {
     jar=file;
     renderSignature=null;
     picker.load([]);
@@ -462,6 +539,8 @@ const svgOptions={svg:{},lines:{}};
 let mode='color';
 function changeStyle(next){
   pause();
+  sortClip=null;
+  if(source)frameControls(frameIndex);
   if(currentStyle){
     widths.set(currentStyle,$('art-width').value);
     if(mode in textOptions){
@@ -526,13 +605,14 @@ $('preset').onchange=()=>{
   }
   request();
 };
-for(const id of ['tone','spacing','face','dither','trace','grid','optimize'])$(id).onchange=request;
+for(const id of ['tone','spacing','face','dither','trace','grid','optimize','sort-algorithm','sort-axis','sort-bars','sort-highlight'])$(id).onchange=request;
+$('shuffle').onclick=()=>{seed=Math.floor(Math.random()*2**32);request()};
 for(const reset of document.querySelectorAll('[data-reset]')){
   reset.onclick=()=>{
     const id=reset.dataset.reset;
     if(id==='text-columns')autoColumns();
     else $(id).value=Math.min(original.width,+$(id).max);
-    if(id!=='art-width'||mode==='image')request();
+    if(id!=='art-width'||mode==='image'||mode==='sort')request();
   };
 }
 const ranges=[$('detail-level'),$('smoothing')];
@@ -549,15 +629,16 @@ function normalize(input){
   const value=input.value===''?+input.defaultValue:+input.value;
   return Math.max(+input.min,Math.min(input.max?+input.max:Infinity,Math.round(value)));
 }
-for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves']) {
+for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves','sort-slices','sort-seconds']) {
   $(id).onchange=e=>{
     const input=e.target;
     if (id!=='limit' || input.value!=='') input.value=normalize(input);
-    if (id==='art-width'&&mode!=='image')return;
+    if (id==='art-width'&&mode!=='image'&&mode!=='sort')return;
     if (id==='text-columns') automaticColumns=false;
     if (id==='size') textOptions[mode].size=+input.value;
     if (id==='limit' || id==='text-columns') $('preset').value='custom';
-    request(e);
+    if(mode==='sort')request();
+    else request(e);
   };
 }
 let pointer;
@@ -589,11 +670,22 @@ async function exportMovie(format,state) {
   const controller=new AbortController();
   $('cancel').onclick=()=>controller.abort();
   const job={...lastJob,batch:format};
+  const timeline=sortClip??source;
+  function progress(index){$('progress').textContent=(index+1)+' / '+timeline.count}
   try{
+    if(state.videos?.[format]){
+      const {ext,all}=state.videos[format];
+      const video=all?sortClip.all():sortClip;
+      return await playSort(video,0,index=>{
+        const prefix=all?video.label(index)+' · ':'';
+        $('progress').textContent=prefix+Math.floor(index*frameMs/1000)+' / '+video.count*frameMs/1000+' s';
+      },controller.signal,ext);
+    }
     const size=state.drawing?outputSize(original,state.width):null;
     const {encodeMovie}=await import('./movie.js');
-    const result=await encodeMovie(format,source,async index=>{
-      $('progress').textContent=(index+1)+' / '+source.count;
+    const result=await encodeMovie(format,timeline,async index=>{
+      progress(index);
+      if(sortClip)return {bitmap:sortClip.bitmap(index)};
       const image=cachedFrames.has(index)?null:await source.frame(index);
       if(controller.signal.aborted)image?.close();
       controller.signal.throwIfAborted();
@@ -633,7 +725,15 @@ function fromWorker(type,packet){
 outputMenus(()=>{
   const key=selected;
   const base=fileName.replace(/\.[^.]*$/,'') || fileName;
-  return {mode,build,drawing,equations,base,animated:source?.count>1,discord:lastJob?.discord,
+  const videos={};
+  if(sortClip){
+    const list=$('sort-algorithm'),seconds=+$('sort-seconds').value;
+    for(const ext of videoFormats){
+      videos[ext]={ext,label:list.selectedOptions[0].text+' · '+seconds+'s'};
+      videos[ext+'All']={ext,all:true,label:'All '+algorithms.length+' sorts · '+algorithms.length*seconds+'s'};
+    }
+  }
+  return {mode,build,drawing,equations,base,animated:(sortClip??source)?.count>1,videos,discord:lastJob?.discord,
     width:+$('art-width').value,sourceWidth:original.width,sourceHeight:original.height,
     movie:exportMovie,font:()=>fontBytes(key)};
 },fromWorker,error);

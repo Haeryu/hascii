@@ -17,6 +17,7 @@ const labels = {
 };
 const vectorFormats=['source rich code png', 'svg png html'];
 const choices = {
+  sort:['png','png'],
   image:['png rich code','png html'], sketch:vectorFormats,
   foil:vectorFormats, poly:vectorFormats, stipple:vectorFormats, engraving:vectorFormats,
   halftone:vectorFormats, pop:vectorFormats,
@@ -37,7 +38,7 @@ export function closeMenus() {
   }
 }
 
-function menu(button,{mode,build,drawing,animated,discord}) {
+function menu(button,{mode,build,drawing,animated,videos,discord}) {
   const large=!!build?.tiles;
   const panel = $(button.getAttribute('aria-controls'));
   const copying = button === copy;
@@ -49,8 +50,10 @@ function menu(button,{mode,build,drawing,animated,discord}) {
   save.parentElement.append(size);
   panel.replaceChildren();
   const keys=choices[mode][copying?0:1].split(' ');
+  const videoKeys=Object.keys(videos);
   if(copying&&discord)keys.unshift('discord');
   if(animated&&!copying){
+    keys.push(...videoKeys);
     keys.push('gif','webp');
     if(drawing)keys.push('animated');
     keys.push('pngFrames');
@@ -58,9 +61,9 @@ function menu(button,{mode,build,drawing,animated,discord}) {
     if(build)keys.push(...Object.keys(playerFormats));
   }
   for(const key of keys){
-    if(key==='gif')panel.append(document.createElement('hr'));
+    if(key==='gif'||key===videoKeys[0])panel.append(document.createElement('hr'));
     const item = document.createElement('button');
-    const [label,ext] = labels[key];
+    const [label,ext] = labels[key]??[videos[key].label,videos[key].ext==='mp4'?'MP4':'WebM'];
     item.type='button';
     item.dataset[copying?'copy':'format']=key;
     const preview = large && (copying || key==='html') && ['png','rich','code','html'].includes(key);
@@ -194,7 +197,7 @@ export function outputMenus(getState,fromWorker,error) {
       button.focus();
       exporting=true;
       try {
-        const animation=playerFormats[key]??{gif:'gif',webp:'webp',animated:'svg',pngFrames:'zip',svgFrames:'zip'}[key];
+        const animation=state.videos[key]?.ext??playerFormats[key]??{gif:'gif',webp:'webp',animated:'svg',pngFrames:'zip',svgFrames:'zip'}[key];
         if(animation){
           const result=await state.movie(key,state);
           download(result,state.base,animation);
