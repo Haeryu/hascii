@@ -29,6 +29,33 @@ export function lensScale(style,distance,amount){
   return style==='pinch'?1+curve:1/(1+2.5*curve);
 }
 
+function geometry(w,h,{center,radius,zoom},amount){
+  return {
+    cx:center[0]*(w-1),cy:center[1]*(h-1),
+    r:radius*Math.min(w,h),magnification:1+(zoom-1)*amount
+  };
+}
+
+// At peak zoom the edge of the lens samples the source at r / zoom.
+// Map that footprint into the current frame, in fractions of the image.
+export function lensGuide(w,h,settings,amount){
+  const {cx,cy,r,magnification}=geometry(w,h,settings,amount);
+  const edge=magnification/settings.zoom;
+  let fraction=edge;
+  if(edge<1&&amount>0&&settings.strength){
+    // A paused, partially distorted frame needs the inverse of the
+    // renderer's sampling curve to put the guide on the same source pixels.
+    let low=0,high=1;
+    for(let i=0;i<18;i++){
+      fraction=(low+high)/2;
+      if(fraction*lensScale(settings.style,fraction,settings.strength*amount)<edge)low=fraction;
+      else high=fraction;
+    }
+  }
+  const diameter=2*r*fraction;
+  return {x:(cx+.5)/w,y:(cy+.5)/h,width:diameter/w,height:diameter/h};
+}
+
 // Cache radius samples rather than a full coordinate map for each frame.
 // A zoom of 1 leaves every pixel outside the lens exactly as it was.
 export function lensRenderer(source,w,h){
@@ -37,14 +64,15 @@ export function lensRenderer(source,w,h){
   let transparent=false;
   for(let i=3;i<source.length;i+=4)if(source[i]!==255){transparent=true;break}
 
-  return ({style,center,strength,radius,zoom},amount)=>{
+  return (settings,amount)=>{
+    const {style,strength,zoom}=settings;
     if(!amount||(!strength&&zoom===1)){
       output.set(source);
       return output;
     }
-    const cx=center[0]*(w-1),cy=center[1]*(h-1);
-    const r=radius*Math.min(w,h),factor=(table.length-1)/(r*r);
-    const base=1/(1+(zoom-1)*amount);
+    const {cx,cy,r,magnification}=geometry(w,h,settings,amount);
+    const factor=(table.length-1)/(r*r);
+    const base=1/magnification;
     const power=strength*amount;
     for(let i=0;i<table.length;i++){
       table[i]=base*lensScale(style,Math.sqrt(i/(table.length-1)),power);
@@ -97,6 +125,10 @@ export function lensClip(source,width){
   }
   const clip={
     width,height,loops:0,paint,
+    setCenter(center){
+      settings.center=center;
+      previousAmount=undefined;
+    },
     configure(options,durationMs){
       settings=options;
       previousAmount=undefined;

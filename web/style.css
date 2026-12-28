@@ -145,8 +145,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus
 #sort-slices, #sort-seconds, #oil-seconds, #decay-seconds, #decay-generations, #lens-seconds { width:48px; height:19px }
 .lens .controls { column-gap:10px }
 #lens-controls input[type=range] { width:75px }
-#lens-hint { color:#555; font-size:14px }
-.lens #viewport:not(.zoomed) #layer { cursor:crosshair }
+#lens-hint { order:1; color:#555; font-size:14px }
+.lens #layer { touch-action:none; -webkit-touch-callout:none }
+.lens #viewport:not(.zoomed) #layer, .lens #viewport.aiming { cursor:crosshair }
+#layer > #lens-guide {
+  position:absolute; pointer-events:none; transform:translate(-50%,-50%);
+  box-sizing:border-box; border:1.5px dashed white; border-radius:50%;
+  box-shadow:0 0 0 1px #0009, inset 0 0 0 1px #0009;
+}
+#lens-guide::after {
+  content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:8px; height:8px; border:2px solid white; border-radius:50%;
+  box-shadow:0 0 0 1px #000b, inset 0 0 0 1px #000b;
+}
+.lens #viewport.aiming #lens-guide { border-style:solid }
 .decay .controls { column-gap:10px }
 #decay-generations { width:58px }
 #decay-controls input[type=range] { width:72px }

@@ -7,7 +7,7 @@ const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 // Zoom is relative to Fit, which may already enlarge small grids.
 export function preview() {
   let build, width = 1, height = 1, ratio = 1, x = 0, y = 0;
-  let fitted = 0, lastWidth = 0, pending = 0, drag;
+  let fitted = 0, lastWidth = 0, pending = 0, drag, placement;
 
   function texture() {
     pending = 0;
@@ -82,17 +82,52 @@ export function preview() {
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1);
     zoom(ratio * Math.exp(-clamp(dy, -500, 500) * 0.002), e.clientX - r.left, e.clientY - r.top);
   }, {passive: false});
+  function imagePoint(e){
+    const box=layer.getBoundingClientRect();
+    return [clamp((e.clientX-box.left)/box.width,0,1),clamp((e.clientY-box.top)/box.height,0,1)];
+  }
+  function startPlacement(){
+    drag.timer=null;
+    drag.edit=placement(drag.point);
+    viewport.classList.toggle('aiming',!!drag.edit);
+  }
+  function finishDrag(e){
+    if(!drag||(e&&e.pointerId!==drag.id))return;
+    const commit=e?.type==='pointerup';
+    clearTimeout(drag.timer);
+    if(drag.timer&&commit)startPlacement(); // A tap while zoomed.
+    const {id,edit}=drag;
+    drag=null;
+    viewport.classList.remove('dragging','aiming');
+    if(viewport.hasPointerCapture(id))viewport.releasePointerCapture(id);
+    edit?.finish(commit?imagePoint(e):null);
+  }
   viewport.onpointerdown = e => {
-    if (!e.isPrimary || e.button !== 0 || ratio <= 1) return;
+    if (!e.isPrimary || e.button !== 0 || drag) return;
+    const place=placement&&layer.contains(e.target);
+    if(!place&&ratio<=1)return;
     e.preventDefault();
     viewport.focus({preventScroll:true});
     viewport.setPointerCapture(e.pointerId);
     drag = {id:e.pointerId, dx:e.clientX - x, dy:e.clientY - y};
-    viewport.classList.add('dragging');
+    if(place){
+      drag.point=imagePoint(e);
+      // At high zoom, a quick drag pans and a stationary hold starts aiming.
+      if(ratio>1)drag.timer=setTimeout(startPlacement,240);
+      else startPlacement();
+    }else viewport.classList.add('dragging');
     viewport.removeAttribute('title');
   };
   viewport.onpointermove = e => {
     if (drag?.id === e.pointerId) {
+      if(drag.edit)return drag.edit.move(imagePoint(e));
+      if(drag.timer){
+        if(Math.hypot(e.clientX-drag.dx-x,e.clientY-drag.dy-y)<=4)return;
+        clearTimeout(drag.timer);
+        drag.timer=null;
+        viewport.classList.add('dragging');
+      }
+      if(ratio<=1)return;
       x = e.clientX - drag.dx;
       y = e.clientY - drag.dy;
       paint();
@@ -106,10 +141,9 @@ export function preview() {
       viewport.title = (col+1)+', '+(row+1)+' · '+name;
     }
   };
-  viewport.onlostpointercapture = () => {
-    drag = null;
-    viewport.classList.remove('dragging');
-  };
+  viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=finishDrag;
+  viewport.oncontextmenu=e=>{if(placement&&e.pointerType!=='mouse')e.preventDefault()};
+  window.addEventListener('blur',()=>finishDrag());
   viewport.onkeydown = e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '+' || e.key === '=') zoom(ratio * 1.5);
@@ -126,6 +160,11 @@ export function preview() {
   window.addEventListener('resize', () => layout());
 
   return {
+    setPlacement(start){
+      finishDrag();
+      placement=start;
+    },
+    cancelPlacement(){if(drag?.edit||drag?.timer)finishDrag()},
     update(w, h, mosaic, reset) {
       width = w;
       height = h;

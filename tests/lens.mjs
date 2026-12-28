@@ -1,6 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {lensAmount,lensScale,lensRenderer} from '../web/lens.js';
+import {lensAmount,lensGuide,lensScale,lensRenderer} from '../web/lens.js';
+
+test('the circular guide tracks the same region on the source, paused and peak frames',()=>{
+  for(const [w,h] of [[500,500],[960,540],[360,640]]){
+    for(const style of ['fisheye','bulge','pinch']){
+      const settings={center:[.32,.67],style,strength:.85,radius:.75,zoom:1.6};
+      const radius=settings.radius*Math.min(w,h);
+      for(const amount of [0,.1,.5,.95,1]){
+        const g=lensGuide(w,h,settings,amount);
+        assert.equal(g.x*w-.5,settings.center[0]*(w-1));
+        assert.ok(Math.abs(g.y*h-.5-settings.center[1]*(h-1))<1e-8);
+        assert.ok(Math.abs(g.width*w-g.height*h)<1e-8);
+        const r=g.width*w/2;
+        const source=r*lensScale(style,r/radius,settings.strength*amount)/(1+(settings.zoom-1)*amount);
+        assert.ok(Math.abs(source-radius/settings.zoom)<.01);
+      }
+    }
+  }
+});
 
 test('the lens returns to the source, or stays at full magnification on push in',()=>{
   for(const motion of ['return','in','double']){

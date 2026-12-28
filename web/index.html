@@ -82,7 +82,7 @@
         <label>Duration <input id="lens-seconds" type="number" min="1" max="30" value="3"> s</label>
         <button type="button" id="lens-center" class="small">Reset center</button>
       </span>
-      <span id="lens-hint">Click or tap the image to set the center.</span>
+      <span id="lens-hint">Hold to preview the peak. Drag to aim, release to set.</span>
     </span>
     <span id="decay-controls" hidden>
       <label>Style
@@ -393,6 +393,7 @@
           <canvas id="picture" width="1280" height="720" aria-label="Rendered image"></canvas>
           <img id="vector" draggable="false" hidden alt="Vector preview">
           <canvas id="source" hidden aria-label="Original image"></canvas>
+          <span id="lens-guide" aria-hidden="true" hidden></span>
         </div>
         <canvas id="detail" hidden aria-hidden="true"></canvas>
       </div>

@@ -6,6 +6,7 @@ import {outputSize,resizeSVG} from './vector.js';
 import {outputMenus, closeMenus} from './output.js';
 import {palettePicker} from './palette.js';
 import {algorithms,sortingClip} from './sorting.js';
+import {lensClip,lensGuide} from './lens.js';
 import {videoOrder} from './video-order.js';
 import {videoFormats,playClip,soundControls,isSoundFile,originalDuration,selectedPhrase,stopListening} from './playback.js';
 
@@ -80,6 +81,7 @@ function flush(){
   if(pending&&!scheduled&&!sent&&imageID)dispatch();
 }
 function request(event) {
+  view.cancelPlacement();
   decayJob?.abort();
   revision++;
   pending=true;
@@ -236,17 +238,11 @@ async function dispatch() {
         if(result!==clip)clip?.close?.();
         clip=result;
       }else if(mode==='lens'){
-        const {lensClip}=await import('./lens.js');
-        if(id!==revision)return;
         if(clip?.imageID!==imageID||clip.width!==width){
           clip=lensClip(original,width);
           clip.imageID=imageID;
         }
-        clip.configure({
-          style:$('lens-style').value,center:lensCenter,strength:+$('lens-strength').value/100,
-          radius:+$('lens-radius').value/100,zoom:+$('lens-zoom').value,motion:$('lens-motion').value
-        },+$('lens-seconds').value*1000);
-        index=clip.previewIndex;
+        clip.configure(lensOptions(),+$('lens-seconds').value*1000);
       }else clip=sortAnimation(width);
       if(vector.src)URL.revokeObjectURL(vector.src);
       vector.removeAttribute('src');
@@ -499,6 +495,7 @@ function showClip(index){
     return;
   }
   if(mode==='lens'){
+    updateLensGuide();
     $('usage').textContent='Center '+lensCenter.map(x=>Math.round(100*x)+'%').join(', ')+' · '+Math.round(frame.amount*100)+'% effect';
     return;
   }
@@ -511,7 +508,7 @@ async function runClip(){
   const {signal}=controller;
   try{
     showSource(false);
-    let from=clipIndex===clip.count-1||clipIndex===clip.previewIndex?0:clipIndex;
+    let from=clipIndex===clip.count-1?0:clipIndex;
     do{
       await playClip(clip,from,showClip,signal,null,mode==='sort');
       signal.throwIfAborted();
@@ -526,7 +523,9 @@ async function runClip(){
 }
 
 function setPlaying(active){
+  if(active)view.cancelPlacement();
   playing=active;
+  if(mode==='lens')updateLensGuide();
   clearTimeout(playbackTimer);
   playback?.abort();
   playback=null;
@@ -592,6 +591,7 @@ function sourceControls(){
 }
 
 async function displayFrame(index, file, event) {
+  view.cancelPlacement();
   const token=++loading;
   frameStarted=performance.now();
   let next=file?null:source;
@@ -730,7 +730,9 @@ kakao.dataset.dots='24';
 const svgOptions={svg:{},lines:{}};
 let mode='color';
 function changeStyle(next){
+  view.setPlacement(next==='lens'?startLensPlacement:null);
   pause();
+  $('lens-guide').hidden=true;
   stopListening();
   clip?.close?.();
   clip=null;
@@ -843,6 +845,7 @@ $('watermark-form').onsubmit=e=>{
 $('repaint').onclick=()=>{paintSeed++;request()};
 for(const id of ['oil-detail','oil-relief','decay-intensity','lens-strength','lens-radius','lens-zoom'])$(id).oninput=e=>{
   e.target.nextElementSibling.value=e.target.value;
+  if(mode==='lens')updateLensGuide();
   request(e);
 };
 for(const reset of document.querySelectorAll('[data-reset]')){
@@ -880,21 +883,59 @@ for (const id of ['columns','size','text-columns','limit','blocks','art-width','
     else request(e);
   };
 }
+function lensOptions(){
+  return {
+    style:$('lens-style').value,center:lensCenter,strength:+$('lens-strength').value/100,
+    radius:+$('lens-radius').value/100,zoom:+$('lens-zoom').value,motion:$('lens-motion').value
+  };
+}
+
+function updateLensGuide(){
+  const guide=$('lens-guide');
+  guide.hidden=mode!=='lens'||!clip||playing;
+  if(guide.hidden)return;
+  const box=lensGuide(clip.width,clip.height,lensOptions(),clip.frames[clipIndex].amount);
+  Object.assign(guide.style,{
+    left:box.x*100+'%',top:box.y*100+'%',width:box.width*100+'%',height:box.height*100+'%'
+  });
+}
+
+function startLensPlacement(point){
+  if(!clip||!ready||sent||pending||encoding||decoding)return;
+  pause();
+  const savedCenter=lensCenter,savedFrame=clipIndex;
+  view.original(false);
+  let redraw;
+  function move(center){
+    lensCenter=center;
+    clip.setCenter(center);
+    if(!redraw)redraw=requestAnimationFrame(()=>{
+      redraw=null;
+      showClip(clip.previewIndex);
+    });
+  }
+  move(point);
+  return {
+    move,
+    finish(center){
+      cancelAnimationFrame(redraw);
+      lensCenter=center??savedCenter;
+      clip.setCenter(lensCenter);
+      showClip(savedFrame);
+      view.original($('original').checked);
+    }
+  };
+}
+
 let pointer;
-$('viewport').addEventListener('pointerdown',e=>{pointer=e.button===0?[e.clientX,e.clientY]:null});
+$('viewport').addEventListener('pointerdown',e=>{pointer=mode==='foil'&&e.button===0?[e.clientX,e.clientY]:null});
 $('viewport').addEventListener('click',e=>{
-  if(!pointer||Math.hypot(e.clientX-pointer[0],e.clientY-pointer[1])>4)return;
-  if(mode!=='lens'&&(mode!=='foil'||$('original').checked))return;
+  if(!pointer||mode!=='foil'||$('original').checked||Math.hypot(e.clientX-pointer[0],e.clientY-pointer[1])>4)return;
   const box=$('layer').getBoundingClientRect();
   const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
   if(x<0||x>1||y<0||y>1)return;
-  if(mode==='lens'){
-    lensCenter=[x,y];
-    showSource(false);
-  }else{
-    light=[x,y];
-    $('reset-light').hidden=false;
-  }
+  light=[x,y];
+  $('reset-light').hidden=false;
   request();
 });
 $('reset-light').onclick=()=>{light=null;$('reset-light').hidden=true;request()};
@@ -988,6 +1029,7 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if($('watermarks').open)return;
   if(encoding)return $('cancel').click();
+  view.cancelPlacement();
   pause();
   stopListening();
   closeMenus();
