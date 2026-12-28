@@ -34,8 +34,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   var green:array<vec4f,8>;
   var blue:array<vec4f,8>;
   var sum = vec4f(0);
-  var opaque=true;
-  var visible=false;
+  var opacity=0.0;
   // Partial pixels keep narrow and wide glyphs on the same comparison grid.
   for(var row=0u;row<8u;row++){
     let base=(id.y*16u+row*2u)*config.width+x;
@@ -47,8 +46,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
       for(var j=left/4u;j*4u<right;j++){
         let a=unpack4x8unorm(pixels[base+j]);
         let b=unpack4x8unorm(pixels[base+j+config.width]);
-        visible=visible||max(a.a,b.a)>0.0;
-        opaque=opaque&&min(a.a,b.a)==1.0;
+        opacity=max(opacity,max(a.a,b.a));
         let top=select(vec3f(1),a.rgb,a.a>0.0);
         let bottom=select(vec3f(1),b.rgb,b.a>0.0);
         let area=f32(min(right,4u*j+4u)-max(left,4u*j));
@@ -88,9 +86,8 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
     if(cost<best.cost){best=Edge(cost,i,color(fg),color(bg));}
   }
   best.cost=max(best.cost,0.0)*f32(w);
-  // The foreground uses only 24 bits, leaving the top byte for opacity flags.
-  if(!opaque){best.fg|=0x01000000u;}
-  if(!visible){best.fg|=0x02000000u;}
+  // Carry the strongest alpha through layout in the unused colour byte.
+  best.fg|=u32(round(opacity*255.0))<<24u;
   edges[start]=best;
 }
 
@@ -162,13 +159,14 @@ export async function matchGPU(gpu,wasm,atlas,image,width,rows){
         for(let i=0;i<path.length;){
           const id=path[i+1],fg=path[i+2],glyph=items[id];
           if(!glyph)throw Error('Invalid GPU glyph.');
-          alpha||=!!(fg&0x1000000);
+          const opacity=fg>>>24;
+          alpha||=opacity!==255;
           const at=count++*5;
-          cells[at]=fg&0x2000000?0:glyph.cp;
+          cells[at]=opacity?glyph.cp:0;
           cells[at+1]=glyph.width;
           cells[at+2]=fg&0xffffff;
           cells[at+3]=path[i+3];
-          cells[at+4]=id;
+          cells[at+4]=id|(opacity<<16);
           i+=4*(glyph.width/step);
         }
       }finally{work.release()}

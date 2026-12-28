@@ -18,7 +18,9 @@ pub const Cell = extern struct {
     advance: u32,
     foreground: u32,
     background: u32,
-    index: u32,
+    index: GlyphIndex,
+    opacity: u8 = 255,
+    reserved: u8 = 0,
 };
 
 const white: colors.Channels = @splat(1);
@@ -236,7 +238,7 @@ const Target = struct {
 
 const Edge = struct {
     cost: f32,
-    index: u32,
+    index: GlyphIndex,
     foreground: u32,
     background: u32,
 };
@@ -245,6 +247,7 @@ comptime {
     std.debug.assert(@sizeOf(Glyph) == 144);
     std.debug.assert(@sizeOf(Group) == 16);
     std.debug.assert(@sizeOf(Cell) == 20);
+    std.debug.assert(@offsetOf(Cell, "opacity") == 18);
     std.debug.assert(@sizeOf(Input) == 136);
 }
 
@@ -295,7 +298,7 @@ fn choose(atlas: *const Atlas, group: *const Group, target: *const Target) Edge 
         const gain = detail * (covariance + covariance - power * detail) - bias * bias;
         const cost = variance - @reduce(.Add, gain * colors.distance_weights);
         if (cost < best.cost) {
-            best = .{ .cost = cost, .index = @intCast(id), .foreground = packRGB(fg), .background = packRGB(bg) };
+            best = .{ .cost = cost, .index = id, .foreground = packRGB(fg), .background = packRGB(bg) };
         }
     }
     best.cost = (if (best.cost > 0) best.cost else 0) * @as(f32, @floatFromInt(group.width));

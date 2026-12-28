@@ -41,6 +41,8 @@
         <option value="print">Print</option>
         <option value="oil">Oil Painting</option>
         <option value="sort">Sorting</option>
+        <option value="decay">Digital Decay</option>
+        <option value="lens">Lens</option>
         <option value="fourier">Fourier</option>
         <option value="minecraft">Minecraft</option>
       </select>
@@ -58,6 +60,64 @@
         <option value="comics">Comics</option>
       </select></label>
     <span id="effect-tools"></span>
+    <span id="lens-controls" hidden>
+      <label>Lens
+        <select id="lens-style">
+          <option value="fisheye">Fisheye</option>
+          <option value="bulge">Bulge</option>
+          <option value="pinch">Pinch</option>
+        </select>
+      </label>
+      <label>Strength <input type="range" id="lens-strength" min="0" max="100" value="65"><output for="lens-strength">65</output></label>
+      <label>Radius <input type="range" id="lens-radius" min="10" max="150" value="75"><output for="lens-radius">75</output>%</label>
+      <label>Zoom <input type="range" id="lens-zoom" min="1" max="4" value="1.6" step="0.1"><output for="lens-zoom">1.6</output>×</label>
+      <label>Motion
+        <select id="lens-motion">
+          <option value="return">In &amp; out</option>
+          <option value="in">Push in</option>
+          <option value="double">Double take</option>
+        </select>
+      </label>
+      <span class="control-group">
+        <label>Duration <input id="lens-seconds" type="number" min="1" max="30" value="3"> s</label>
+        <button type="button" id="lens-center" class="small">Reset center</button>
+      </span>
+      <span id="lens-hint">Click or tap the image to set the center.</span>
+    </span>
+    <span id="decay-controls" hidden>
+      <label>Style
+        <select id="decay-style">
+          <option value="repost">Repost</option>
+          <option value="weathered">Weathered</option>
+          <option value="jpeg">JPEG</option>
+          <option value="resize">Resize</option>
+          <option value="sharpen">Sharpen</option>
+          <option value="fried">Deep Fried</option>
+          <option value="screenshot">Screenshot</option>
+        </select>
+      </label>
+      <label>Generations <input id="decay-generations" type="number" min="1" max="1000" value="100"></label>
+      <label>Intensity <input id="decay-intensity" type="range" min="1" max="100" value="65"><output for="decay-intensity">65</output></label>
+      <label>Duration <input id="decay-seconds" type="number" min="2" max="60" value="8"> s</label>
+      <label><input id="decay-counter" type="checkbox" checked>Counter</label>
+      <label>Status bar
+        <select id="decay-status">
+          <option value="mixed">Mixed</option>
+          <option value="off">Off</option>
+          <option value="ios-classic">iPhone Classic</option>
+          <option value="notch">iPhone Notch</option>
+          <option value="island">iPhone Island</option>
+          <option value="android-classic">Android Classic</option>
+          <option value="android">Android</option>
+          <option value="galaxy">Galaxy</option>
+        </select>
+      </label>
+      <span class="control-group" id="repost-tools">
+        <label><input id="decay-watermarks" type="checkbox" checked>Watermarks</label>
+        <button type="button" id="edit-watermarks" class="small">Edit text...</button>
+        <button type="button" id="decay-remix" class="small" title="Try another sequence of edits">Remix</button>
+      </span>
+    </span>
     <span id="oil-controls" hidden>
       <label>Style
         <select id="oil-style">
@@ -71,8 +131,10 @@
       <label>Detail <input type="range" id="oil-detail" min="0" max="100" value="60"><output for="oil-detail">60</output></label>
       <label>Relief <input type="range" id="oil-relief" min="0" max="100" value="55"><output for="oil-relief">55</output></label>
       <label>Duration <input id="oil-seconds" type="number" min="2" max="60" value="12"> s</label>
-      <label><input id="oil-brush" type="checkbox">Show brush</label>
-      <button type="button" id="repaint" class="small" title="Generate a new arrangement of strokes">Repaint</button>
+      <span class="control-group">
+        <label><input id="oil-brush" type="checkbox">Show brush</label>
+        <button type="button" id="repaint" class="small" title="Generate a new arrangement of strokes">Repaint</button>
+      </span>
     </span>
     <span id="sort-controls" hidden>
       <label>Algorithm
@@ -104,8 +166,10 @@
         </select>
       </label>
       <button id="edit-order" type="button" class="small">Video order...</button>
-      <label><input id="sort-bars" type="checkbox" checked>Bars</label>
-      <label><input id="sort-highlight" type="checkbox" checked>Highlight</label>
+      <span class="control-group">
+        <label><input id="sort-bars" type="checkbox" checked>Bars</label>
+        <label><input id="sort-highlight" type="checkbox" checked>Highlight</label>
+      </span>
     </span>
     <button id="reset-light" type="button" class="small" hidden>Reset light</button>
     <div class="font type-only"><label for="font">Font</label>
@@ -134,24 +198,26 @@
         </div>
       </div>
     </details>
-    <label class="text-only">Preset
-      <select id="preset" title="Chat widths are estimates. Wrapping depends on screen width and font settings.">
-        <option value="custom" selected>Custom</option>
-        <optgroup label="Columns">
-          <option value="tiny" data-cols="20">Tiny · 20</option>
-          <option value="small" data-cols="32">Small · 32</option>
-          <option value="medium" data-cols="48">Medium · 48</option>
-          <option value="large" data-cols="64">Large · 64</option>
-        </optgroup>
-        <optgroup id="chat-presets" label="Chat (est.)">
-          <option value="discord" data-cols="60" data-dots="48">Discord PC</option>
-          <option value="discord-mobile" data-cols="30" data-dots="24">Discord Mobile</option>
-        </optgroup>
-      </select>
-    </label>
-    <label class="text-only" title="Includes line breaks and Discord code fences when selected. Leave empty for no limit.">Max chars
-      <input id="limit" type="number" min="1" max="4294967295" placeholder="∞">
-    </label>
+    <div class="text-only control-group">
+      <label>Preset
+        <select id="preset" title="Chat widths are estimates. Wrapping depends on screen width and font settings.">
+          <option value="custom" selected>Custom</option>
+          <optgroup label="Columns">
+            <option value="tiny" data-cols="20">Tiny · 20</option>
+            <option value="small" data-cols="32">Small · 32</option>
+            <option value="medium" data-cols="48">Medium · 48</option>
+            <option value="large" data-cols="64">Large · 64</option>
+          </optgroup>
+          <optgroup id="chat-presets" label="Chat (est.)">
+            <option value="discord" data-cols="60" data-dots="48">Discord PC</option>
+            <option value="discord-mobile" data-cols="30" data-dots="24">Discord Mobile</option>
+          </optgroup>
+        </select>
+      </label>
+      <label title="Includes line breaks and Discord code fences when selected. Leave empty for no limit.">Max chars
+        <input id="limit" type="number" min="1" max="4294967295" placeholder="∞">
+      </label>
+    </div>
     <label class="pixel-only">Palette
       <select id="pixel-palette">
         <option value="auto">Auto</option>
@@ -176,8 +242,10 @@
       <input id="smoothing" type="range" value="50" min="0" max="100">
       <output for="smoothing">50</output>
     </label>
-    <label class="vector-only" title="Reduce path data and merge small colour regions"><input id="optimize" type="checkbox">Optimize</label>
-    <button id="svg-reset" class="vector-only small" type="button" title="Reset detail, smoothing and optimization">Reset</button>
+    <span class="control-group">
+      <label title="Reduce path data and merge small colour regions"><input id="optimize" type="checkbox">Optimize</label>
+      <button id="svg-reset" class="small" type="button" title="Reset detail, smoothing and optimization">Reset</button>
+    </span>
     </span>
     <span id="fourier-controls" hidden>
     <label>Trace
@@ -193,8 +261,10 @@
     <label title="Maximum number of Desmos expressions">Curves
       <input id="curves" type="number" value="256" min="1" max="512">
     </label>
-    <label><input type="checkbox" id="grid" checked>Grid</label>
-    <a id="desmos" href="https://www.desmos.com/calculator" target="_blank" rel="noopener noreferrer">Desmos ↗</a>
+    <span class="control-group">
+      <label><input type="checkbox" id="grid" checked>Grid</label>
+      <a id="desmos" href="https://www.desmos.com/calculator" target="_blank" rel="noopener noreferrer">Desmos ↗</a>
+    </span>
     </span>
     <button class="block-only" id="client" title="Java Edition · .minecraft/versions" type="button">Open JAR...</button>
     <label class="block-only" title="Exposed face of the build">Face
@@ -241,12 +311,6 @@
       <label><span id="width-label">Width</span> <input id="art-width" type="number" min="1" max="16384" title="Width of the exported file in pixels"></label>
       <button data-reset="art-width" class="small" type="button" title="Restore the original image width">1:1</button>
     </div>
-    <div class="dimension color-only">
-      <label title="Output width in pixels">Width
-      <input id="columns" type="number" min="1" max="16384" step="1">
-      </label>
-      <button data-reset="columns" class="small" type="button" title="Restore the original image width">1:1</button>
-    </div>
     <div class="dimension pixel-only">
       <label>Width
       <input id="pixel-width" type="number" min="1" max="16384" title="Output width in pixels">
@@ -259,15 +323,23 @@
       </label>
       <button data-reset="blocks" class="small" type="button" title="Restore the original image width">1:1</button>
     </div>
-    <div class="dimension text-only">
-      <label>Columns
-      <input id="text-columns" type="number" min="1" value="32">
+    <div class="type-only control-group">
+      <div class="dimension color-only">
+        <label title="Output width in pixels">Width
+          <input id="columns" type="number" min="1" max="16384" step="1">
+        </label>
+        <button data-reset="columns" class="small" type="button" title="Restore the original image width">1:1</button>
+      </div>
+      <div class="dimension text-only">
+        <label>Columns
+          <input id="text-columns" type="number" min="1" value="32">
+        </label>
+        <button data-reset="text-columns" class="small" type="button" title="Fit columns to the original image and font size">Auto</button>
+      </div>
+      <label title="Font size in pixels">Size
+        <input id="size" type="number" value="12" min="1" max="16384" step="1">
       </label>
-      <button data-reset="text-columns" class="small" type="button" title="Fit columns to the original image and font size">Auto</button>
     </div>
-    <label class="type-only" title="Font size in pixels">Size
-      <input id="size" type="number" value="12" min="1" max="16384" step="1">
-    </label>
   </div>
 
   <div id="sort-sound" class="controls" hidden>
@@ -340,6 +412,24 @@
   </figure>
   <p id="error" role="alert" hidden></p>
 </main>
+<dialog id="watermarks" aria-labelledby="watermarks-heading">
+  <h2 id="watermarks-heading">Repost watermarks</h2>
+  <form id="watermark-form" method="dialog">
+    <label for="watermark-text">One per line. The list repeats in order.</label>
+    <textarea id="watermark-text" rows="8" spellcheck="false" required>REPOST
+퍼가요~♡
+@repost
+SAVED
+원본 구함
+via hascii
+COPY</textarea>
+    <div>
+      <button type="reset">Defaults</button>
+      <button type="button" id="cancel-watermarks">Cancel</button>
+      <button type="submit">Apply</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="video-order" aria-labelledby="order-heading">
   <h2 id="order-heading">Full video order</h2>
   <ol id="order-list"></ol>

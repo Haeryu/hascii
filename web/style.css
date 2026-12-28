@@ -34,12 +34,15 @@ label { white-space: nowrap; }
 #limit { width: 69px; height: 19px; }
 body:not(.pixel) .pixel-only, body:not(.compact) .text-only, .compact .color-only,
 .art .type-only, .art .color-only, body:not(.svg) .vector-only, body:not(.minecraft) .block-only, [hidden] { display: none !important; }
-.compact .controls { column-gap: 7px; font-size:15px; }
+.control-group { display:flex; align-items:center; flex-wrap:wrap; gap:inherit; max-width:100% }
+body:not(.art) #ink { width:6em }
+.compact .controls { column-gap: 6px; font-size:15px; }
 .compact #font { width: 126px; }
 .compact #limit { width:54px }
 .compact #preset { width:120px }
 .compact #characters summary { padding-inline:5px; font-size:14px }
-.compact #size,.compact #text-columns { width:46px }
+.compact #size { width:40px }
+.compact #text-columns { width:46px }
 .dimension, .timeline, .view-controls { display:flex; align-items:center; gap:4px }
 .small { padding:2px 6px; height:25px; font-size:13px }
 .controls input[type=range] { width:94px; vertical-align:middle; margin:0 3px }
@@ -137,9 +140,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus
   #font { width:128px; max-width:43vw }
   .compact #font { max-width:38vw }
 }
-#effect-tools, #svg-controls, #fourier-controls {display:contents}
-#sort-controls, #oil-controls { display:contents }
-#sort-slices, #sort-seconds, #oil-seconds { width:48px; height:19px }
+#effect-tools, #svg-controls, #fourier-controls,
+#sort-controls, #oil-controls, #decay-controls, #lens-controls { display:contents; gap:inherit }
+#sort-slices, #sort-seconds, #oil-seconds, #decay-seconds, #decay-generations, #lens-seconds { width:48px; height:19px }
+.lens .controls { column-gap:10px }
+#lens-controls input[type=range] { width:75px }
+#lens-hint { color:#555; font-size:14px }
+.lens #viewport:not(.zoomed) #layer { cursor:crosshair }
+.decay .controls { column-gap:10px }
+#decay-generations { width:58px }
+#decay-controls input[type=range] { width:72px }
 .oil .controls { column-gap:8px }
 #oil-controls input[type=range] { width:66px }
 #oil-seconds { width:39px }
@@ -153,10 +163,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus
 #phrase-start, #phrase-end { width:70px; height:19px }
 #phrase-info { color:#444 }
 #sort-sound { padding-top:0 }
-#video-order { width:min(320px,85vw); padding:12px; border:1px solid #777 }
-#video-order::backdrop { background:#0004 }
-#video-order h2 { margin:0; font-size:20px }
-#video-order form { display:flex; justify-content:space-between }
+#video-order, #watermarks { width:min(320px,85vw); padding:12px; border:1px solid #777 }
+#video-order::backdrop, #watermarks::backdrop { background:#0004 }
+#video-order h2, #watermarks h2 { margin:0; font-size:20px }
+#video-order form, #watermark-form div { display:flex; justify-content:space-between }
+#watermark-form { margin-top:8px }
+#watermark-form label { white-space:normal }
+#watermark-text { display:block; width:100%; box-sizing:border-box; margin:8px 0; resize:vertical; font:15px/1.45 Arial,sans-serif }
+#watermark-form div { gap:5px }
+#watermark-form button[type=reset] { margin-right:auto }
 #order-list { padding-left:28px; margin:8px 0; max-height:68vh; overflow:auto; font:14px Arial,sans-serif }
 #order-list li { cursor:grab; padding:2px 0; border-top:1px solid #ddd }
 #order-list li.over { background:#d5e3ff }

@@ -1,5 +1,5 @@
 import {paletteColors} from './pixel.js';
-import {modes} from './modes.js';
+import {modes,generatesAnimation} from './modes.js';
 import {preview} from './preview.js';
 import {openSource,frameMs} from './frames.js';
 import {outputSize,resizeSVG} from './vector.js';
@@ -28,6 +28,14 @@ let resetView=true, source, frameIndex=0, pendingExport, decodedFrame;
 let decoding=false,sourceSeek=false;
 let clip,clipIndex=0,playback,seed=Math.floor(Math.random()*2**32);
 let painting,paintSeed=1;
+let decayJob,decaySeed=31;
+let lensCenter=[.5,.5];
+const watermarkText=$('watermark-text');
+let repostText=watermarkText.defaultValue;
+try{
+  const saved=localStorage.getItem('hascii.watermarks');
+  if(saved?.trim())repostText=saved;
+}catch{}
 let fixedSlices=false,manualSlices=96;
 const loadSound=soundControls(pause,error,()=>{
   if(mode==='sort')request();
@@ -72,6 +80,7 @@ function flush(){
   if(pending&&!scheduled&&!sent&&imageID)dispatch();
 }
 function request(event) {
+  decayJob?.abort();
   revision++;
   pending=true;
   $('error').hidden=true;
@@ -160,7 +169,40 @@ async function planPainting(){
   return plan;
 }
 
-function generated(){return mode==='oil'||mode==='sort'}
+function generated(){return generatesAnimation(mode)}
+
+async function prepareDecay(width){
+  const style=$('decay-style').value;
+  const captures=style==='repost'||style==='screenshot';
+  const settings={
+    style,generations:+$('decay-generations').value,intensity:+$('decay-intensity').value,
+    status:captures?$('decay-status').value:'off',
+    watermarks:style==='repost'&&$('decay-watermarks').checked?
+      repostText.split(/\r?\n/).map(line=>line.trim()).filter(Boolean):[],
+    seed:decaySeed
+  };
+  $('decay-status').parentElement.hidden=!captures;
+  $('repost-tools').hidden=style!=='repost';
+  const durationMs=+$('decay-seconds').value*1000;
+  const key=JSON.stringify([imageID,width,settings]);
+  let result=clip;
+  if(result?.key!==key){
+    const controller=decayJob=new AbortController();
+    try{
+      const {decayClip}=await import('./decay.js');
+      controller.signal.throwIfAborted();
+      result=await decayClip(original,width,settings,controller.signal,generation=>{
+        $('busy').textContent='Generation '+generation+' / '+settings.generations;
+      });
+      result.key=key;
+    }finally{
+      decayJob=null;
+      $('busy').textContent='Rendering...';
+    }
+  }
+  result.configure(durationMs,$('decay-counter').checked);
+  return result;
+}
 
 async function dispatch() {
   pending = false;
@@ -183,6 +225,28 @@ async function dispatch() {
         if(!reuse)clip=oilClip(plan,width,height);
         painting=plan;
         clip.configure(count,+$('oil-relief').value,$('oil-brush').checked);
+      }else if(mode==='decay'){
+        const before=clip?clipIndex/(clip.count-1):1;
+        const result=await prepareDecay(width);
+        if(id!==revision){
+          if(result!==clip)result.close();
+          return;
+        }
+        index=result===clip?Math.round(before*(result.count-1)):result.count-1;
+        if(result!==clip)clip?.close?.();
+        clip=result;
+      }else if(mode==='lens'){
+        const {lensClip}=await import('./lens.js');
+        if(id!==revision)return;
+        if(clip?.imageID!==imageID||clip.width!==width){
+          clip=lensClip(original,width);
+          clip.imageID=imageID;
+        }
+        clip.configure({
+          style:$('lens-style').value,center:lensCenter,strength:+$('lens-strength').value/100,
+          radius:+$('lens-radius').value/100,zoom:+$('lens-zoom').value,motion:$('lens-motion').value
+        },+$('lens-seconds').value*1000);
+        index=clip.previewIndex;
       }else clip=sortAnimation(width);
       if(vector.src)URL.revokeObjectURL(vector.src);
       vector.removeAttribute('src');
@@ -199,6 +263,7 @@ async function dispatch() {
       busy(false);
     }catch(e){
       if(id!==revision)return;
+      clip?.close?.();
       clip=null;
       $('frames').hidden=true;
       return failed(e.message);
@@ -392,8 +457,9 @@ function autoColumns() {
 let defaultWidth;
 const widths=new Map();
 function initialWidth(style){
-  if(style!=='oil')return defaultWidth;
-  return Math.min(defaultWidth,1280,Math.max(1,Math.round(1280*original.width/original.height)));
+  if(style!=='oil'&&style!=='decay'&&style!=='lens')return defaultWidth;
+  const side=style==='oil'?1280:960;
+  return Math.min(defaultWidth,side,Math.max(1,Math.round(side*original.width/original.height)));
 }
 function resetWidths() {
   const {width,height}=original;
@@ -415,6 +481,7 @@ function resetWidths() {
   for(const style of ['ascii','braille'])delete textOptions[style].grid;
   autoColumns();
   light=null;
+  lensCenter=[.5,.5];
   $('reset-light').hidden=true;
 }
 
@@ -427,6 +494,14 @@ function showClip(index){
     $('usage').textContent=frame.stage+' · '+Math.floor(frame.position).toLocaleString()+' strokes';
     return;
   }
+  if(mode==='decay'){
+    $('usage').textContent='Generation '+frame.generation+' / '+clip.frames.at(-1).generation;
+    return;
+  }
+  if(mode==='lens'){
+    $('usage').textContent='Center '+lensCenter.map(x=>Math.round(100*x)+'%').join(', ')+' · '+Math.round(frame.amount*100)+'% effect';
+    return;
+  }
   const action=frame.placements==null?frame.comparisons.toLocaleString()+' comparisons':frame.placements.toLocaleString()+' placements';
   $('usage').textContent=action+' · '+frame.writes.toLocaleString()+' writes';
 }
@@ -436,7 +511,7 @@ async function runClip(){
   const {signal}=controller;
   try{
     showSource(false);
-    let from=clipIndex===clip.count-1?0:clipIndex;
+    let from=clipIndex===clip.count-1||clipIndex===clip.previewIndex?0:clipIndex;
     do{
       await playClip(clip,from,showClip,signal,null,mode==='sort');
       signal.throwIfAborted();
@@ -657,6 +732,7 @@ let mode='color';
 function changeStyle(next){
   pause();
   stopListening();
+  clip?.close?.();
   clip=null;
   painting=null;
   sourceSeek=false;
@@ -736,8 +812,36 @@ $('shuffle').onclick=()=>{seed=Math.floor(Math.random()*2**32);request()};
 $('sort-timing').onchange=request;
 $('sort-auto-slices').onclick=()=>{fixedSlices=false;manualSlices=96;request()};
 $('oil-style').onchange=$('oil-brush').onchange=request;
+$('lens-style').onchange=$('lens-motion').onchange=request;
+$('lens-center').onclick=()=>{lensCenter=[.5,.5];showSource(false);request()};
+for(const id of ['decay-style','decay-counter','decay-watermarks','decay-status'])$(id).onchange=request;
+$('decay-remix').onclick=()=>{decaySeed++;request()};
+$('edit-watermarks').onclick=()=>{
+  pause();
+  watermarkText.value=repostText;
+  watermarkText.setCustomValidity('');
+  $('watermarks').showModal();
+  watermarkText.focus();
+};
+$('cancel-watermarks').onclick=()=>$('watermarks').close();
+watermarkText.oninput=$('watermark-form').onreset=()=>watermarkText.setCustomValidity('');
+$('watermark-form').onsubmit=e=>{
+  if(!watermarkText.value.trim()){
+    e.preventDefault();
+    watermarkText.setCustomValidity('Enter at least one watermark.');
+    watermarkText.reportValidity();
+    return;
+  }
+  repostText=watermarkText.value;
+  try{
+    if(repostText===watermarkText.defaultValue)localStorage.removeItem('hascii.watermarks');
+    else localStorage.setItem('hascii.watermarks',repostText);
+  }catch{}
+  $('decay-watermarks').checked=true;
+  request();
+};
 $('repaint').onclick=()=>{paintSeed++;request()};
-for(const id of ['oil-detail','oil-relief'])$(id).oninput=e=>{
+for(const id of ['oil-detail','oil-relief','decay-intensity','lens-strength','lens-radius','lens-zoom'])$(id).oninput=e=>{
   e.target.nextElementSibling.value=e.target.value;
   request(e);
 };
@@ -763,7 +867,7 @@ function normalize(input){
   const value=input.value===''?+input.defaultValue:+input.value;
   return Math.max(+input.min,Math.min(input.max?+input.max:Infinity,Math.round(value)));
 }
-for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves','sort-slices','sort-seconds','oil-seconds']) {
+for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves','sort-slices','sort-seconds','oil-seconds','lens-seconds','decay-seconds','decay-generations']) {
   $(id).onchange=e=>{
     const input=e.target;
     if (id!=='limit' || input.value!=='') input.value=normalize(input);
@@ -779,12 +883,18 @@ for (const id of ['columns','size','text-columns','limit','blocks','art-width','
 let pointer;
 $('viewport').addEventListener('pointerdown',e=>{pointer=e.button===0?[e.clientX,e.clientY]:null});
 $('viewport').addEventListener('click',e=>{
-  if(!pointer||mode!=='foil'||$('original').checked||Math.hypot(e.clientX-pointer[0],e.clientY-pointer[1])>4)return;
+  if(!pointer||Math.hypot(e.clientX-pointer[0],e.clientY-pointer[1])>4)return;
+  if(mode!=='lens'&&(mode!=='foil'||$('original').checked))return;
   const box=$('layer').getBoundingClientRect();
   const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
   if(x<0||x>1||y<0||y>1)return;
-  light=[x,y];
-  $('reset-light').hidden=false;
+  if(mode==='lens'){
+    lensCenter=[x,y];
+    showSource(false);
+  }else{
+    light=[x,y];
+    $('reset-light').hidden=false;
+  }
   request();
 });
 $('reset-light').onclick=()=>{light=null;$('reset-light').hidden=true;request()};
@@ -862,7 +972,7 @@ outputMenus(()=>{
   const base=fileName.replace(/\.[^.]*$/,'') || fileName;
   const videos={};
   if(clip){
-    const title=mode==='oil'?'Painting':$('sort-algorithm').selectedOptions[0].text;
+    const title=mode==='oil'?'Painting':$(mode==='sort'?'sort-algorithm':mode+'-style').selectedOptions[0].text;
     const seconds=clip.durationMs/1000;
     for(const ext of videoFormats){
       videos[ext]={ext,label:title+' · '+seconds+'s'};
@@ -876,6 +986,7 @@ outputMenus(()=>{
 
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
+  if($('watermarks').open)return;
   if(encoding)return $('cancel').click();
   pause();
   stopListening();

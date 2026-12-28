@@ -14,16 +14,6 @@ import { loadFont, prepare } from './font.js';
 const runtime = WebAssembly.instantiateStreaming(fetch('./hascii.wasm'), {});
 let font, atlas, layout, image, last, gpu, previousMode;
 
-function maskImage(canvas,image){
-  const ctx=canvas.getContext('2d');
-  ctx.save();
-  ctx.resetTransform();
-  ctx.globalCompositeOperation='destination-in';
-  ctx.imageSmoothingQuality='high';
-  ctx.drawImage(image,0,0,canvas.width,canvas.height);
-  ctx.restore();
-}
-
 let brush;
 function painter(width,height,line,size,scale,aa,compact) {
   const key=[font.family,line,size,scale,aa,compact].join('/');
@@ -35,7 +25,6 @@ function painter(width,height,line,size,scale,aa,compact) {
   const {ctx,masks}=brush;
   const pixels=new ImageData(width,height);
   const dst=new Uint32Array(pixels.data.buffer);
-  if(compact) dst.fill(0xffffffff);
   function stamp(text,g,w) {
     const id=g?.cp??text;
     if(masks.has(id))return masks.get(id);
@@ -61,22 +50,24 @@ function painter(width,height,line,size,scale,aa,compact) {
     masks.set(id,alpha);
     return alpha;
   }
-  function put(text,x,y,w,fg,bg,g) {
+  function put(text,x,y,w,fg,bg,g,opacity) {
+    if(!opacity)return;
+    const alpha=opacity<<24;
     const stride=compact?w:aa*Math.ceil(scale*g.width);
     const mask=text[0]===' '||text==='⠀'?null:stamp(text,g,stride);
-    if(compact) {
-      if(mask)for(let j=0,pos=y*width+x;j<rows;j++,pos+=width)
-        for(let k=0;k<w;k++)dst[pos+k]=mask[j*w+k];
+    if(compact&&mask) {
+      for(let j=0,pos=y*width+x;j<rows;j++,pos+=width)
+        for(let k=0;k<w;k++)dst[pos+k]=alpha|(mask[j*w+k]&0xffffff);
       return;
     }
     const r=bg>>16, green=bg>>8&255, b=bg&255;
     const dr=(fg>>16)-r, dg=(fg>>8&255)-green, db=(fg&255)-b;
-    const base=0xff000000|b<<16|green<<8|r;
+    const base=alpha|b<<16|green<<8|r;
     for(let j=0,pos=y*width+x;j<rows;j++,pos+=width){
       if(!mask){dst.fill(base,pos,pos+w);continue;}
       for(let k=0;k<w;k++){
         const a=mask[4*(j*stride+k)+3];
-        dst[pos+k]=a?0xff000000|(b*255+db*a+127)/255<<16|(green*255+dg*a+127)/255<<8|(r*255+dr*a+127)/255:base;
+        dst[pos+k]=a?alpha|(b*255+db*a+127)/255<<16|(green*255+dg*a+127)/255<<8|(r*255+dr*a+127)/255:base;
       }
     }
   }
@@ -169,7 +160,9 @@ async function draw(wasm, image, job) {
   const symbols=[],used=new Set();
   let x=0,y=0,text='';
   for(let i=0;i<cells.length;i+=5){
-    const g=compact?null:atlas.items[cells[i+4]];
+    // The final word of engine.Cell contains a u16 glyph index and u8 opacity.
+    const g=compact?null:atlas.items[cells[i+4]&0xffff];
+    const opacity=cells[i+4]>>>16&255;
     const fg=cells[i+2],bg=cells[i+3],advance=cells[i+1];
     let symbol;
     if(compact){
@@ -184,7 +177,7 @@ async function draw(wasm, image, job) {
     }
     const left=Math.round(x*scale);
     x+=advance;
-    ink.put(symbol,aa*left,aa*y,aa*(Math.round(x*scale)-left),fg,bg,g);
+    ink.put(symbol,aa*left,aa*y,aa*(Math.round(x*scale)-left),fg,bg,g,opacity);
     text+=symbol;
     if(x===width){
       x=0;
@@ -208,7 +201,6 @@ async function draw(wasm, image, job) {
     ctx.drawImage(canvas,0,0,outputWidth,outputHeight);
     canvas=ctx.canvas;
   }
-  if(alpha)maskImage(canvas,image);
   const textOutput={mode,outputWidth,text,compact,symbols,line:outputHeight/rows,size,width,scale,transparent:!!alpha,
     cells:compact?null:cells.slice(),mixed:mode==='ascii'&&/[^\x00-\x7f]/.test(text)};
   const stats=compact?{columns,suggestedColumns,maxColumns,unique:dots?undefined:used.size,count:message.length}:
@@ -241,7 +233,7 @@ function markup(clipboard=false) {
   } else if (last.compact) lines.push(escape(last.text));
   let x=0;
   for (let i=0;!last.compact && i<cells.length;i+=5) {
-    const g=atlas.items[cells[i+4]];
+    const g=atlas.items[cells[i+4]&0xffff];
     const transform='translateX('+(scale*g.offset).toFixed(3)+'px) scaleX('+g.sx.toFixed(5)+')';
     const advance=Math.round((x+g.width)*scale)-Math.round(x*scale);
     const style='width:'+advance+'px;color:'+hex(cells[i+2])+';background-color:'+

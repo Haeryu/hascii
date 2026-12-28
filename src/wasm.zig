@@ -391,25 +391,25 @@ export fn importRGBA() bool {
     return colors.swapRedBlue(@ptrCast(memory.work), true);
 }
 
-// Transparent cells must keep their advance to preserve layout.
+// A glyph is indivisible. The strongest sample sets the opacity for
+// the entire cell, while empty cells still advance the text cursor.
 export fn markEmpty(width: u32, count: u32) void {
     if (width == 0 or count > cells.len) return;
     var pixel_index: usize = 0;
     for (cells[0..count]) |*cell| {
         if (pixel_index >= memory.work.len or cell.advance > width - pixel_index % width) return;
-        var visible = false;
-        for (0..16) |y| {
+        var opacity: u8 = 0;
+        scan: for (0..glyph_height) |y| {
             for (memory.work[pixel_index + y * width ..][0..cell.advance]) |pixel_rgba| {
-                if ((pixel_rgba >> 24) != 0) {
-                    visible = true;
-                    break;
-                }
+                const alpha: u8 = @intCast(pixel_rgba >> 24);
+                opacity = @max(opacity, alpha);
+                if (opacity == 255) break :scan;
             }
-            if (visible) break;
         }
-        if (!visible) cell.codepoint = 0;
+        cell.opacity = opacity;
+        if (opacity == 0) cell.codepoint = 0;
         pixel_index += cell.advance;
-        if (pixel_index % width == 0) pixel_index += 15 * width;
+        if (pixel_index % width == 0) pixel_index += (glyph_height - 1) * width;
     }
 }
 

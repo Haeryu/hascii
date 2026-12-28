@@ -35,6 +35,7 @@ export function soundControls(pause,error,onChange){
     pause();
     const ac=audio();
     await ac.resume();
+    if($('sort-sound').hidden||!track)return;
     const node=ac.createBufferSource(),gain=ac.createGain();
     node.buffer=track;
     gain.gain.value=+volume.value/100;
@@ -92,7 +93,7 @@ export function soundControls(pause,error,onChange){
     stopListening();
     try{
       const buffer=await audio().decodeAudioData(await input.arrayBuffer());
-      if(token!==revision)return;
+      if(token!==revision||$('sort-sound').hidden)return;
       pause();
       track=buffer;
       editor.load(track);
@@ -102,7 +103,7 @@ export function soundControls(pause,error,onChange){
       clear.hidden=false;
       $('error').hidden=true;
     }catch{
-      if(token===revision)error('No audio track could be decoded. Check that the file has sound and that your browser supports its codec.');
+      if(token===revision&&!$('sort-sound').hidden)error('No audio track could be decoded. Check that the file has sound and that your browser supports its codec.');
     }
   }
   return load;

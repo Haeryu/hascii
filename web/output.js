@@ -6,6 +6,8 @@ import {playerFormats,schematic,structureFilename} from './schematic.js';
 const $ = id => document.getElementById(id);
 const copy = $('copy'), save = $('save');
 const labels = {
+  peak:['Peak effect','PNG'],
+  jpg:['Current frame','JPEG'],
   painting:['Finished painting','PNG'],
   discord:['Discord','Code block'],
   nbt:['Vanilla','NBT'],playerNbt:['Redstone player','NBT'],
@@ -18,6 +20,8 @@ const labels = {
 };
 const vectorFormats=['source rich code png', 'svg png html'];
 const choices = {
+  lens:['peak png','peak png jpg'],
+  decay:['png','png jpg'],
   oil:['painting png','painting png'],
   sort:['png','png'],
   image:['png rich code','png html'], sketch:vectorFormats,
@@ -69,7 +73,7 @@ function menu(button,{mode,build,drawing,animated,videos,discord}) {
     item.type='button';
     item.dataset[copying?'copy':'format']=key;
     const preview = large && (copying || key==='html') && ['png','rich','code','html'].includes(key);
-    const name = mode==='oil'&&key==='png'?'Current frame':
+    const name = (mode==='oil'||mode==='decay'||mode==='lens')&&key==='png'?'Current frame':
       key==='rich' && !['ascii','braille','color'].includes(mode) ? 'Rich image' : label;
     const tag = document.createElement('small');
     tag.textContent=ext;
@@ -127,6 +131,9 @@ async function content(state, key, copying, fromWorker) {
     if(key!=='png'&&key!=='equations')drawing=await resizeSVG(drawing,size);
   }
   switch(key) {
+    case 'peak': return state.clip.peakPNG();
+    case 'jpg':return new Promise((resolve,reject)=>$('picture').toBlob(
+      file=>file?.type==='image/jpeg'?resolve(file):reject(Error('JPEG unavailable.')),'image/jpeg',.96));
     case 'painting': return state.clip.finalPNG();
     case 'zip': return layerZip(drawing);
     case 'css': return new Blob([await fromWorker('css')],{type:'text/css'});
@@ -153,6 +160,7 @@ async function content(state, key, copying, fromWorker) {
 }
 
 async function clipboard(key,value) {
+  const image=key==='png'||key==='painting'||key==='peak';
   // Start the clipboard write before the click loses user activation.
   const blob = async (type,field) => {
     const data=await value;
@@ -160,10 +168,10 @@ async function clipboard(key,value) {
   };
   if (!navigator.clipboard?.write || !window.ClipboardItem) {
     const data=await value;
-    if(key==='png'||key==='painting'||!navigator.clipboard)throw Error('Clipboard unavailable. Use Save as.');
+    if(image||!navigator.clipboard)throw Error('Clipboard unavailable. Use Save as.');
     return navigator.clipboard.writeText(data instanceof Blob?await data.text():data.text??data);
   }
-  const formats=key==='png'||key==='painting'?{'image/png':blob('image/png')}:
+  const formats=image?{'image/png':blob('image/png')}:
     key==='rich'?{'text/plain':blob('text/plain','text'),'text/html':blob('text/html','html')}:
     {'text/plain':blob('text/plain')};
   await navigator.clipboard.write([new ClipboardItem(formats)]);
@@ -215,7 +223,7 @@ export function outputMenus(getState,fromWorker,error) {
           timer=setTimeout(()=>copy.firstChild.nodeValue='Copy as ',1300);
         } else {
           const result=await value;
-          const ext=key==='equations'?'txt':key==='painting'?'png':key;
+          const ext=key==='equations'?'txt':key==='painting'||key==='peak'?'png':key;
           const file=result instanceof Blob?result:new Blob([result],{type:(ext==='html'?'text/html':'text/plain')+';charset=utf-8'});
           download(file,state.base,ext);
         }

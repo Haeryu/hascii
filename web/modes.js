@@ -7,10 +7,14 @@ const groups = {
   mosaic: {pixel:'Pixel Art', poly:'Low Poly'},
   sort: {sort:'Sorting'},
   oil: {oil:'Oil Painting'},
+  decay: {decay:'Digital Decay'},
+  lens: {lens:'Lens'},
   print: {pop:'Pop Art', paper:'Layered Paper', foil:'Metal Foil', sketch:'Sketch', stipple:'Stippling', engraving:'Engraving', halftone:'Halftone'},
   fourier: {fourier:'Desmos'},
   minecraft: {minecraft:'Minecraft'},
 };
+
+export const generatesAnimation=name=>['sort','oil','decay','lens'].includes(name);
 
 const modeOptions = {
   sketch: {tool:['Tool','Pencil','Ballpoint','Charcoal'],density:['Density',1,200,100],pressure:['Pressure',0,200,100],original:['Original colors',false]},
@@ -38,8 +42,10 @@ export function modes(request,change) {
     }
     $('fourier-controls').hidden=group.value!=='fourier';
     $('sort-controls').hidden=$('sort-sound').hidden=name!=='sort';
+    $('decay-controls').hidden=name!=='decay';
+    $('lens-controls').hidden=name!=='lens';
     $('oil-controls').hidden=name!=='oil';
-    $('clip-loop-label').hidden=name!=='sort'&&name!=='oil';
+    $('clip-loop-label').hidden=!generatesAnimation(name);
     $('tone-field').hidden=name!=='image';
     $('vector-width').hidden=group.value==='text'||name==='minecraft'||name==='pixel';
     $('width-label').textContent=name==='image'||!$('clip-loop-label').hidden?'Width':'Export width';

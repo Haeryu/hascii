@@ -60,6 +60,27 @@ test('coverage is measured in source cells, independent of CSS line height', () 
   assert.deepEqual([cells[0], cells[5], cells[10]], [0, 65, 0]);
 });
 
+test('a whole text cell keeps the strongest alpha without changing its glyph or advance',()=>{
+  const ptr=wasm.imageBuffer(16,2,false);
+  const pixels=new Uint32Array(wasm.memory.buffer,ptr,16*32);
+  pixels.fill(0);
+  pixels[0]=0x20111111;
+  pixels[15*16+4]=0xc8111111;
+  pixels[16*16+6]=0xff222222;
+  pixels[31*16+15]=0x80333333;
+  assert.equal(wasm.importRGBA(),1);
+  const cells=new Uint32Array(wasm.memory.buffer,wasm.output(),4*5);
+  const widths=[5,11,7,9];
+  for(let i=0;i<4;i++)cells.set([65,widths[i],0,0xffffff,65535-i],5*i);
+  wasm.markEmpty(16,4);
+  for(let i=0;i<4;i++){
+    assert.equal(cells[5*i],i===1?0:65);
+    assert.equal(cells[5*i+1],widths[i]);
+    assert.equal(cells[5*i+4]&65535,65535-i);
+    assert.equal(cells[5*i+4]>>>16,[200,0,255,128][i]);
+  }
+});
+
 test('air and slab counts agree between the two compressed encodings and CSV', async () => {
   const build = {
     module,
