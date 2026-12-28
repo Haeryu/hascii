@@ -1,6 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {algorithms,frameMs,sortFrames} from '../web/sorting.js';
+import {algorithms,sortFrames,sortTiming} from '../web/sorting.js';
+import {frameMs} from '../web/frames.js';
+
+test('audio fits the single sort or the entire sequence, with strip count per chapter',()=>{
+  assert.deepEqual(sortTiming(500,8,96,7325),{
+    durationMs:7325,allDurationMs:7325,slices:88,allSlices:6
+  });
+  assert.deepEqual(sortTiming(500,4,79,null),{
+    durationMs:4000,allDurationMs:60000,slices:79,allSlices:79
+  });
+  assert.equal(sortTiming(180,8,96,65000).slices,180);
+  assert.equal(sortTiming(900,8,96,65000).slices,512);
+  assert.equal(sortTiming(500,8,96,65000).allSlices,52);
+  for(const [id] of algorithms){
+    const short=sortFrames(id,4,.25/15,81);
+    assert.equal(short.length,3);
+    if(id!=='bogo')assert.ok(short.at(-1).complete);
+  }
+});
 
 test('full video follows the 15 Sorting Algorithms in 6 Minutes running order',()=>{
   assert.deepEqual(algorithms.map(([id])=>id),[

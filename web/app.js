@@ -1,16 +1,18 @@
 import {paletteColors} from './pixel.js';
 import {modes} from './modes.js';
 import {preview} from './preview.js';
-import {openSource} from './frames.js';
+import {openSource,frameMs} from './frames.js';
 import {outputSize,resizeSVG} from './vector.js';
 import {outputMenus, closeMenus} from './output.js';
 import {palettePicker} from './palette.js';
-import {algorithms,sortingClip,frameMs} from './sorting.js';
-import {videoFormats,playSort,soundControls} from './sort-sound.js';
+import {algorithms,sortingClip} from './sorting.js';
+import {videoOrder} from './video-order.js';
+import {videoFormats,playClip,soundControls,isSoundFile,originalDuration,selectedPhrase,stopListening} from './playback.js';
 
 const $ = id => document.getElementById(id);
 for(const [id,name] of algorithms)$('sort-algorithm').add(new Option(name,id));
 $('sort-algorithm').value='quick';
+const fullOrder=videoOrder(algorithms);
 const pixelPalettes = new Map();
 for (const preset of await (await fetch('./pixel-palettes.json')).json()) {
   const {name, colors} = preset;
@@ -23,8 +25,12 @@ const canvas = $('picture'), original = $('source'), face = $('font');
 const vector=$('vector'),plate=$('plate');
 const view=preview();
 let resetView=true, source, frameIndex=0, pendingExport, decodedFrame;
-let sortClip,sortIndex=0,sortPlayback,seed=Math.floor(Math.random()*2**32);
-const loadSound=soundControls(pause,error);
+let clip,clipIndex=0,playback,seed=Math.floor(Math.random()*2**32);
+let painting,paintSeed=1;
+let fixedSlices=false,manualSlices=96;
+const loadSound=soundControls(pause,error,()=>{
+  if(mode==='sort')request();
+});
 $('sound-hint').textContent=videoFormats.length?'Save as '+videoFormats.map(key=>key==='mp4'?'MP4':'WebM').join(' / ')+' for sound':'Video unavailable · sound in preview only';
 const cachedFrames=new Set();
 const fonts = new Map();
@@ -112,35 +118,87 @@ async function fontBytes(key) {
   return blob;
 }
 
+function sortAnimation(width){
+  const rows=$('sort-axis').value==='rows',slices=$('sort-slices');
+  const auto=$('sort-timing').value==='auto',audioMs=auto?originalDuration():null;
+  const voice=selectedPhrase();
+  slices.max=Math.max(2,Math.min(512,rows?Math.round(width*original.height/original.width):width));
+  const animation=sortingClip(original,width,{
+    algorithm:$('sort-algorithm').value,rows,slices:manualSlices,seconds:auto?8:+$('sort-seconds').value,audioMs,
+    fixed:fixedSlices,extend:!!audioMs&&$('sort-fit').value==='extend',voice,
+    seed,bars:$('sort-bars').checked,highlight:$('sort-highlight').checked
+  });
+  $('sort-manual').hidden=auto;
+  $('sort-auto-length').hidden=!auto;
+  $('sort-auto-length').textContent=animation.durationMs/1000+' s';
+  slices.value=animation.slices;
+  $('sort-auto-slices').hidden=!auto;
+  $('sort-auto-slices').disabled=!fixedSlices;
+  $('sort-fit-field').hidden=!audioMs;
+  if(voice){
+    const sortMs=animation.durationMs-voice.durationMs;
+    $('phrase-info').textContent=animation.slices+' slices · '+sortMs/1000+' s sorting + '+voice.durationMs/1000+' s original';
+  }
+  return animation;
+}
+
+async function planPainting(){
+  const style=$('oil-style').value,detail=+$('oil-detail').value;
+  const key=[imageID,style,detail,paintSeed].join('/');
+  if(painting?.key===key)return painting;
+  const ratio=Math.min(1,768/Math.max(original.width,original.height));
+  const width=Math.max(1,Math.round(original.width*ratio)),height=Math.max(1,Math.round(original.height*ratio));
+  const ctx=new OffscreenCanvas(width,height).getContext('2d');
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(original,0,0,width,height);
+  const rgba=ctx.getImageData(0,0,width,height).data;
+  const plan=await workerExport({export:'oilPlan',rgba,width,height,style,detail,seed:paintSeed},[rgba.buffer]);
+  plan.key=key;
+  return plan;
+}
+
+function generated(){return mode==='oil'||mode==='sort'}
+
 async function dispatch() {
   pending = false;
-  if(mode==='sort'){
+  if(generated()){
     pause();
+    const id=revision;
+    sent=true;
     lastKey=lastJob=equations=build=drawing=null;
     try{
-      const rows=$('sort-axis').value==='rows',width=+$('art-width').value;
-      const slices=$('sort-slices');
-      slices.max=Math.max(2,Math.min(512,rows?Math.round(width*original.height/original.width):width));
-      slices.value=normalize(slices);
-      sortClip=sortingClip(original,width,{
-        algorithm:$('sort-algorithm').value,rows,slices:+slices.value,seconds:+$('sort-seconds').value,
-        seed,bars:$('sort-bars').checked,highlight:$('sort-highlight').checked
-      });
+      const width=+$('art-width').value;
+      let index=0;
+      if(mode==='oil'){
+        const {height}=outputSize(original,width);
+        const [plan,{oilClip}]=await Promise.all([planPainting(),import('./oil.js')]);
+        if(id!==revision)return;
+        const count=+$('oil-seconds').value*1000/frameMs;
+        const reuse=painting===plan&&clip?.width===width&&clip.height===height;
+        index=reuse?Math.round(clipIndex/(clip.count-1)*(count-1)):count-1;
+        if(!reuse)clip=oilClip(plan,width,height);
+        painting=plan;
+        clip.configure(count,+$('oil-relief').value,$('oil-brush').checked);
+      }else clip=sortAnimation(width);
       if(vector.src)URL.revokeObjectURL(vector.src);
       vector.removeAttribute('src');
       vector.hidden=true;
       canvas.hidden=false;
       $('filename').textContent=fileName+' · '+original.width+' × '+original.height;
       delete $('metrics').dataset.result;
-      showSort(0);
-      view.update(sortClip.width,sortClip.height,null,resetView);
+      showClip(index);
+      view.update(clip.width,clip.height,null,resetView);
       resetView=false;
       ready=true;
       busy(false);
     }catch(e){
-      sortClip=null;
+      if(id!==revision)return;
+      clip=null;
       $('frames').hidden=true;
-      failed(e.message);
+      return failed(e.message);
+    }finally{
+      sent=false;
+      flush();
     }
     return;
   }
@@ -327,6 +385,10 @@ function autoColumns() {
 
 let defaultWidth;
 const widths=new Map();
+function initialWidth(style){
+  if(style!=='oil')return defaultWidth;
+  return Math.min(defaultWidth,1280,Math.max(1,Math.round(1280*original.width/original.height)));
+}
 function resetWidths() {
   const {width,height}=original;
   for(const [id,side,pixels] of [
@@ -340,6 +402,7 @@ function resetWidths() {
     input.defaultValue=input.value=Math.min(width,+input.max);
   }
   defaultWidth=+$('art-width').value;
+  $('art-width').value=initialWidth(currentStyle);
   widths.clear();
   $('text-columns').max=16384;
   if(mode in textOptions)$('size').value=textOptions[mode].size;
@@ -349,54 +412,58 @@ function resetWidths() {
   $('reset-light').hidden=true;
 }
 
-function showSort(index){
-  sortIndex=index;
-  const frame=sortClip.frames[index];
-  displayBitmap(sortClip.bitmap(index));
+function showClip(index){
+  clipIndex=index;
+  const frame=clip.frames[index];
+  displayBitmap(clip.bitmap(index));
   frameControls(index);
+  if(mode==='oil'){
+    $('usage').textContent=frame.stage+' · '+Math.floor(frame.position).toLocaleString()+' strokes';
+    return;
+  }
   const action=frame.placements==null?frame.comparisons.toLocaleString()+' comparisons':frame.placements.toLocaleString()+' placements';
   $('usage').textContent=action+' · '+frame.writes.toLocaleString()+' writes';
 }
 
-async function runSort(){
-  const controller=sortPlayback=new AbortController();
+async function runClip(){
+  const controller=playback=new AbortController();
   const {signal}=controller;
   try{
     showSource(false);
-    let from=sortIndex===sortClip.count-1?0:sortIndex;
+    let from=clipIndex===clip.count-1?0:clipIndex;
     do{
-      await playSort(sortClip,from,showSort,signal);
+      await playClip(clip,from,showClip,signal,null,mode==='sort');
       signal.throwIfAborted();
-      showSort(sortClip.count-1);
+      showClip(clip.count-1);
       from=0;
-    }while($('sort-loop').checked);
+    }while($('clip-loop').checked);
   }catch(e){
     if(!signal.aborted)error(e.message);
   }finally{
-    if(sortPlayback===controller)pause();
+    if(playback===controller)pause();
   }
 }
 
 function setPlaying(active){
   playing=active;
   clearTimeout(playbackTimer);
-  sortPlayback?.abort();
-  sortPlayback=null;
+  playback?.abort();
+  playback=null;
   const play=$('play');
   play.textContent=active?'Ⅱ':'▶';
   play.title=active?'Pause':'Play';
   play.setAttribute('aria-label',play.title);
-  if(active&&sortClip)runSort();
+  if(active&&clip)runClip();
   else if(active){frameStarted=performance.now();queuePlayback()}
 }
 function pause(){if(playing)setPlaying(false)}
 function queuePlayback(){
   clearTimeout(playbackTimer);
-  if(!playing||sortClip||sent||pending||source.count<2)return;
+  if(!playing||clip||sent||pending||source.count<2)return;
   const remaining=source.duration(frameIndex)-(performance.now()-frameStarted);
   playbackTimer=setTimeout(()=>displayFrame((frameIndex+1)%source.count),Math.max(0,remaining));
 }
-$('play').onclick=()=>setPlaying(!playing&&(sortClip??source)?.count>1);
+$('play').onclick=()=>setPlaying(!playing&&(!generated()||clip&&!sent)&&(clip??source)?.count>1);
 for(const id of ['copy','save'])$(id).addEventListener('pointerdown',pause);
 
 function showSource(on) {
@@ -407,7 +474,7 @@ function showSource(on) {
 }
 
 function frameControls(index) {
-  const count=(sortClip??source).count;
+  const count=(clip??source).count;
   $('frames').hidden=count<2;
   $('frame').max=count;
   $('frame').value=index+1;
@@ -442,13 +509,13 @@ async function displayFrame(index, file) {
       showSource(false);
     }
     frameIndex=index;
-    if(mode!=='sort')frameControls(index);
+    if(!generated())frameControls(index);
     imageID++;
     request();
   } catch(e) {
     if(token!==loading)return;
     pause();
-    if(source)frameControls(sortClip?sortIndex:frameIndex);
+    if(source)frameControls(clip?clipIndex:frameIndex);
     busy(false);
     error(file?'This image could not be decoded.':'This frame could not be decoded.');
   } finally {
@@ -464,7 +531,7 @@ function openImage(blob,name) {
 $('frame').oninput=()=>{
   pause();
   const index=+$('frame').value-1;
-  if(sortClip)return showSort(index);
+  if(clip)return showClip(index);
   frameControls(index);
   displayFrame(index);
 };
@@ -474,7 +541,7 @@ $('next').onclick=()=>{ $('frame').stepUp(); $('frame').oninput(); };
 function useFile(file) {
   if (!file||encoding) return;
   pause();
-  if(mode==='sort'&&(file.type.startsWith('audio/')||/\.(mp3|wav|ogg|m4a|flac)$/i.test(file.name))){
+  if(mode==='sort'&&isSoundFile(file)){
     loadSound(file);
   } else if (/\.jar$/i.test(file.name)) {
     jar=file;
@@ -539,7 +606,9 @@ const svgOptions={svg:{},lines:{}};
 let mode='color';
 function changeStyle(next){
   pause();
-  sortClip=null;
+  stopListening();
+  clip=null;
+  painting=null;
   if(source)frameControls(frameIndex);
   if(currentStyle){
     widths.set(currentStyle,$('art-width').value);
@@ -554,7 +623,7 @@ function changeStyle(next){
   // Native iOS pickers can still list hidden options.
   if(next==='braille')$('chat-presets').append(kakao);
   else kakao.remove();
-  $('art-width').value=widths.get(currentStyle)??defaultWidth??'';
+  $('art-width').value=widths.get(currentStyle)??initialWidth(currentStyle)??'';
   if(next==='svg'){
     const saved=svgOptions[currentStyle];
     for(const [id,value] of [['detail-level',saved.detail],['smoothing',saved.smooth]]){
@@ -605,14 +674,28 @@ $('preset').onchange=()=>{
   }
   request();
 };
-for(const id of ['tone','spacing','face','dither','trace','grid','optimize','sort-algorithm','sort-axis','sort-bars','sort-highlight'])$(id).onchange=request;
+for(const id of ['tone','spacing','face','dither','trace','grid','optimize','sort-algorithm','sort-axis','sort-fit'])$(id).onchange=request;
+$('sort-bars').onchange=$('sort-highlight').onchange=()=>{
+  if(!clip)return;
+  clip.overlays($('sort-bars').checked,$('sort-highlight').checked);
+  showClip(clipIndex);
+};
+$('edit-order').onclick=()=>{pause();stopListening();$('video-order').showModal()};
 $('shuffle').onclick=()=>{seed=Math.floor(Math.random()*2**32);request()};
+$('sort-timing').onchange=request;
+$('sort-auto-slices').onclick=()=>{fixedSlices=false;manualSlices=96;request()};
+$('oil-style').onchange=$('oil-brush').onchange=request;
+$('repaint').onclick=()=>{paintSeed++;request()};
+for(const id of ['oil-detail','oil-relief'])$(id).oninput=e=>{
+  e.target.nextElementSibling.value=e.target.value;
+  request(e);
+};
 for(const reset of document.querySelectorAll('[data-reset]')){
   reset.onclick=()=>{
     const id=reset.dataset.reset;
     if(id==='text-columns')autoColumns();
     else $(id).value=Math.min(original.width,+$(id).max);
-    if(id!=='art-width'||mode==='image'||mode==='sort')request();
+    if(id!=='art-width'||mode==='image'||generated())request();
   };
 }
 const ranges=[$('detail-level'),$('smoothing')];
@@ -629,15 +712,16 @@ function normalize(input){
   const value=input.value===''?+input.defaultValue:+input.value;
   return Math.max(+input.min,Math.min(input.max?+input.max:Infinity,Math.round(value)));
 }
-for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves','sort-slices','sort-seconds']) {
+for (const id of ['columns','size','text-columns','limit','blocks','art-width','pixel-width','pixel-colors','terms','curves','sort-slices','sort-seconds','oil-seconds']) {
   $(id).onchange=e=>{
     const input=e.target;
     if (id!=='limit' || input.value!=='') input.value=normalize(input);
-    if (id==='art-width'&&mode!=='image'&&mode!=='sort')return;
+    if (id==='art-width'&&mode!=='image'&&!generated())return;
     if (id==='text-columns') automaticColumns=false;
+    if (id==='sort-slices'){fixedSlices=true;manualSlices=+input.value}
     if (id==='size') textOptions[mode].size=+input.value;
     if (id==='limit' || id==='text-columns') $('preset').value='custom';
-    if(mode==='sort')request();
+    if(generated())request();
     else request(e);
   };
 }
@@ -670,22 +754,22 @@ async function exportMovie(format,state) {
   const controller=new AbortController();
   $('cancel').onclick=()=>controller.abort();
   const job={...lastJob,batch:format};
-  const timeline=sortClip??source;
+  const timeline=clip??source;
   function progress(index){$('progress').textContent=(index+1)+' / '+timeline.count}
   try{
     if(state.videos?.[format]){
       const {ext,all}=state.videos[format];
-      const video=all?sortClip.all():sortClip;
-      return await playSort(video,0,index=>{
+      const video=all?clip.all(fullOrder()):clip;
+      return await playClip(video,0,index=>{
         const prefix=all?video.label(index)+' · ':'';
-        $('progress').textContent=prefix+Math.floor(index*frameMs/1000)+' / '+video.count*frameMs/1000+' s';
-      },controller.signal,ext);
+        $('progress').textContent=prefix+Math.floor(index*video.durationMs/video.count/1000)+' / '+video.durationMs/1000+' s';
+      },controller.signal,ext,mode==='sort');
     }
     const size=state.drawing?outputSize(original,state.width):null;
     const {encodeMovie}=await import('./movie.js');
     const result=await encodeMovie(format,timeline,async index=>{
       progress(index);
-      if(sortClip)return {bitmap:sortClip.bitmap(index)};
+      if(clip)return {bitmap:clip.bitmap(index)};
       const image=cachedFrames.has(index)?null:await source.frame(index);
       if(controller.signal.aborted)image?.close();
       controller.signal.throwIfAborted();
@@ -726,14 +810,15 @@ outputMenus(()=>{
   const key=selected;
   const base=fileName.replace(/\.[^.]*$/,'') || fileName;
   const videos={};
-  if(sortClip){
-    const list=$('sort-algorithm'),seconds=+$('sort-seconds').value;
+  if(clip){
+    const title=mode==='oil'?'Painting':$('sort-algorithm').selectedOptions[0].text;
+    const seconds=clip.durationMs/1000;
     for(const ext of videoFormats){
-      videos[ext]={ext,label:list.selectedOptions[0].text+' · '+seconds+'s'};
-      videos[ext+'All']={ext,all:true,label:'All '+algorithms.length+' sorts · '+algorithms.length*seconds+'s'};
+      videos[ext]={ext,label:title+' · '+seconds+'s'};
+      if(mode==='sort')videos[ext+'All']={ext,all:true,label:'All '+algorithms.length+' sorts · '+clip.allDurationMs/1000+'s'};
     }
   }
-  return {mode,build,drawing,equations,base,animated:(sortClip??source)?.count>1,videos,discord:lastJob?.discord,
+  return {mode,build,drawing,equations,base,clip,animated:(clip??source)?.count>1,videos,discord:lastJob?.discord,
     width:+$('art-width').value,sourceWidth:original.width,sourceHeight:original.height,
     movie:exportMovie,font:()=>fontBytes(key)};
 },fromWorker,error);
@@ -742,6 +827,7 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if(encoding)return $('cancel').click();
   pause();
+  stopListening();
   closeMenus();
   $('groups').open=$('characters').open=false;
   showSource(false);

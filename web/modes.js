@@ -6,6 +6,7 @@ const groups = {
   svg: {svg:'Color', lines:'Line art'},
   mosaic: {pixel:'Pixel Art', poly:'Low Poly'},
   sort: {sort:'Sorting'},
+  oil: {oil:'Oil Painting'},
   print: {pop:'Pop Art', paper:'Layered Paper', foil:'Metal Foil', sketch:'Sketch', stipple:'Stippling', engraving:'Engraving', halftone:'Halftone'},
   fourier: {fourier:'Desmos'},
   minecraft: {minecraft:'Minecraft'},
@@ -36,10 +37,12 @@ export function modes(request,change) {
       tools.append(...saved.get(name));
     }
     $('fourier-controls').hidden=group.value!=='fourier';
-    $('sort-controls').hidden=$('sort-sound').hidden=$('sort-loop-label').hidden=name!=='sort';
+    $('sort-controls').hidden=$('sort-sound').hidden=name!=='sort';
+    $('oil-controls').hidden=name!=='oil';
+    $('clip-loop-label').hidden=name!=='sort'&&name!=='oil';
     $('tone-field').hidden=name!=='image';
     $('vector-width').hidden=group.value==='text'||name==='minecraft'||name==='pixel';
-    $('width-label').textContent=name==='image'||name==='sort'?'Width':'Export width';
+    $('width-label').textContent=name==='image'||!$('clip-loop-label').hidden?'Width':'Export width';
     if (name==='pop') showColors();
     $('svg-controls').hidden=!['svg','lines'].includes(name);
     change(name);

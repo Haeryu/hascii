@@ -1,8 +1,11 @@
-import {frameMs} from './sorting.js';
+import {frameMs} from './frames.js';
 
 const bytes=(...values)=>Uint8Array.from(values);
 const short=(...values)=>bytes(...values.flatMap(n=>[n>>>8,n]));
 function words(...values){
+  return wordArray(values);
+}
+function wordArray(values){
   const data=new DataView(new ArrayBuffer(values.length*4));
   values.forEach((n,i)=>data.setUint32(i*4,n));
   return data.buffer;
@@ -15,13 +18,29 @@ function box(name,...parts){
 const full=(name,...parts)=>box(name,words(0),...parts);
 const matrix=words(65536,0,0,0,65536,0,0,0,1<<30);
 
+// Use the same rounded boundaries for the encoder and the MP4 sample table.
+// This also trims the final AAC block's zero padding.
+function sampleTimes(n,ticks,video){
+  const groups=[];
+  let start=0;
+  for(let i=1;i<=n;i++){
+    const end=video?Math.round(i*ticks/n):Math.min(i*1024,ticks);
+    const duration=end-start;
+    if(groups.at(-1)===duration)groups[groups.length-2]++;
+    else groups.push(1,duration);
+    start=end;
+  }
+  return full('stts',words(groups.length/2),wordArray(groups));
+}
+
 // A non-fragmented MP4, one contiguous chunk per track. Baseline H.264 has
 // no B-frames, so display and decode order are identical. AAC-LC uses 1024
 // samples per packet. Track durations in the movie header are milliseconds.
-function track({width,height,description,sizes,keys,rate,delta},offset,duration){
+function track({width,height,description,sizes,keys,rate},offset,duration){
   const video=!!width;
+  const ticks=video?duration*90:Math.min(sizes.length*1024,Math.round(rate*duration/1000));
   const header=box('tkhd',words(3,0,0,video?1:2,0,duration,0,0,0,video?0:0x1000000),matrix,words(width<<16,height<<16));
-  const media=full('mdhd',words(0,0,rate,sizes.length*delta),short(0x55c4,0));
+  const media=full('mdhd',words(0,0,rate,ticks),short(0x55c4,0));
   const handler=full('hdlr',words(0),video?'vide':'soun',zero(13));
   const info=video?box('vmhd',words(1,0,0)):full('smhd',words(0));
   const refs=box('dinf',full('dref',words(1),box('url ',words(1))));
@@ -31,8 +50,8 @@ function track({width,height,description,sizes,keys,rate,delta},offset,duration)
       full('esds',bytes(3,25,0,2,0,4,17,0x40,0x15,0,0,0),words(128000,128000),
         bytes(5,2,0x10|(rate===48000?1:2),rate===48000?0x90:0x10,6,1,2)));
   const table=box('stbl',
-    full('stsd',words(1),entry),full('stts',words(1,sizes.length,delta)),
-    full('stsc',words(1,1,sizes.length,1)),full('stsz',words(0,sizes.length,...sizes)),
+    full('stsd',words(1),entry),sampleTimes(sizes.length,ticks,video),
+    full('stsc',words(1,1,sizes.length,1)),full('stsz',words(0,sizes.length),wordArray(sizes)),
     full('stco',words(1,offset)),video?full('stss',words(keys.length,...keys)):zero(0));
   return box('trak',header,box('mdia',media,handler,box('minf',info,refs,table)));
 }
@@ -84,7 +103,7 @@ async function encode(Encoder,config,count,submit,signal){
 
 export async function encodeMP4(clip,buffer,volume,progress,signal){
   const width=clip.width+clip.width%2,height=clip.height+clip.height%2;
-  const duration=clip.count*frameMs;
+  const duration=clip.durationMs,step=duration*1000/clip.count;
   const videoConfig={codec:width*height>2097152?'avc1.420033':'avc1.42002a',width,height,
     framerate:1000/frameMs,bitrate:Math.min(32000000,Math.max(4000000,width*height*6))};
   const rate=buffer?.sampleRate;
@@ -95,11 +114,12 @@ export async function encodeMP4(clip,buffer,volume,progress,signal){
   const ctx=canvas.getContext('2d',{alpha:false});
   const video=await encode(VideoEncoder,videoConfig,clip.count,(encoder,i)=>{
     clip.paint(ctx,i);
-    const frame=new VideoFrame(canvas,{timestamp:i*frameMs*1000,duration:frameMs*1000});
+    const timestamp=Math.round(i*step);
+    const frame=new VideoFrame(canvas,{timestamp,duration:Math.round((i+1)*step)-timestamp});
     try{encoder.encode(frame,{keyFrame:i%50===0})}finally{frame.close()}
     progress(i);
   },signal);
-  Object.assign(video,{width,height,rate:1000,delta:frameMs});
+  Object.assign(video,{width,height,rate:90000});
   let audio;
   if(buffer){
     const left=buffer.getChannelData(0),right=buffer.numberOfChannels>1?buffer.getChannelData(1):left;
@@ -107,15 +127,15 @@ export async function encodeMP4(clip,buffer,volume,progress,signal){
     audio=await encode(AudioEncoder,audioConfig,Math.ceil(samples/1024),(encoder,i)=>{
       const start=i*1024;
       for(let j=0;j<1024;j++){
-        const k=(start+j)%buffer.length,gain=start+j<samples?volume:0;
-        data[2*j]=left[k]*gain;
-        data[2*j+1]=right[k]*gain;
+        const k=start+j;
+        data[2*j]=k<samples&&k<buffer.length?left[k]*volume:0;
+        data[2*j+1]=k<samples&&k<buffer.length?right[k]*volume:0;
       }
       const block=new AudioData({format:'f32',timestamp:Math.round(start*1e6/rate),
         sampleRate:rate,numberOfChannels:2,numberOfFrames:1024,data});
       try{encoder.encode(block)}finally{block.close()}
     },signal);
-    Object.assign(audio,{rate,delta:1024});
+    audio.rate=rate;
   }
   signal.throwIfAborted();
   return movie(video,audio,duration);

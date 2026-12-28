@@ -133,14 +133,37 @@ button:focus-visible, input:focus-visible, select:focus-visible, #viewport:focus
   .compact #font { max-width:38vw }
 }
 #effect-tools, #svg-controls, #fourier-controls {display:contents}
-#sort-controls { display:contents }
-#sort-slices, #sort-seconds { width:48px; height:19px }
+#sort-controls, #oil-controls { display:contents }
+#sort-slices, #sort-seconds, #oil-seconds { width:48px; height:19px }
+.oil .controls { column-gap:8px }
+#oil-controls input[type=range] { width:66px }
+#oil-seconds { width:39px }
+#oil-controls output { width:3ch }
 .sort .controls { column-gap:12px }
+#sort-auto-length, #phrase-info { font:13px Arial,sans-serif }
+#sort-auto-slices:disabled { cursor:default }
+#sort-phrase { flex:1 0 100%; min-width:0 }
+#sort-phrase .controls { padding:6px 0 0 }
+#wave { width:100%; height:38px; display:block; touch-action:none; cursor:crosshair }
+#phrase-start, #phrase-end { width:70px; height:19px }
+#phrase-info { color:#444 }
 #sort-sound { padding-top:0 }
+#video-order { width:min(320px,85vw); padding:12px; border:1px solid #777 }
+#video-order::backdrop { background:#0004 }
+#video-order h2 { margin:0; font-size:20px }
+#video-order form { display:flex; justify-content:space-between }
+#order-list { padding-left:28px; margin:8px 0; max-height:68vh; overflow:auto; font:14px Arial,sans-serif }
+#order-list li { cursor:grab; padding:2px 0; border-top:1px solid #ddd }
+#order-list li.over { background:#d5e3ff }
+#order-list li div { display:flex; align-items:center; gap:4px }
+#order-list span { flex:1 }
+#order-list button { min-width:30px; padding:2px 6px }
+#order-list button:disabled { cursor:default }
+@media (pointer:coarse) { #order-list button { width:40px; height:38px } }
 #clear-sound { max-width:min(240px,90vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sound-hint { font-size:14px; color:#555 }
-#sort-loop { vertical-align:middle; margin:0 4px 0 0 }
-.sort #frame-number { white-space:nowrap }
+#clip-loop { vertical-align:middle; margin:0 4px 0 0 }
+#frame-number { white-space:nowrap }
 .sort #formats button { width:244px; max-width:calc(100vw - 40px) }
 .sort #encoding { white-space:nowrap; max-width:calc(100vw - 28px) }
 @media (max-width:480px) {

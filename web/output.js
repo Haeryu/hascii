@@ -6,6 +6,7 @@ import {playerFormats,schematic,structureFilename} from './schematic.js';
 const $ = id => document.getElementById(id);
 const copy = $('copy'), save = $('save');
 const labels = {
+  painting:['Finished painting','PNG'],
   discord:['Discord','Code block'],
   nbt:['Vanilla','NBT'],playerNbt:['Redstone player','NBT'],
   gif:['Animation','GIF'],webp:['Animation','WebP'],animated:['Animated vector','SVG'],
@@ -17,6 +18,7 @@ const labels = {
 };
 const vectorFormats=['source rich code png', 'svg png html'];
 const choices = {
+  oil:['painting png','painting png'],
   sort:['png','png'],
   image:['png rich code','png html'], sketch:vectorFormats,
   foil:vectorFormats, poly:vectorFormats, stipple:vectorFormats, engraving:vectorFormats,
@@ -67,7 +69,8 @@ function menu(button,{mode,build,drawing,animated,videos,discord}) {
     item.type='button';
     item.dataset[copying?'copy':'format']=key;
     const preview = large && (copying || key==='html') && ['png','rich','code','html'].includes(key);
-    const name = key==='rich' && !['ascii','braille','color'].includes(mode) ? 'Rich image' : label;
+    const name = mode==='oil'&&key==='png'?'Current frame':
+      key==='rich' && !['ascii','braille','color'].includes(mode) ? 'Rich image' : label;
     const tag = document.createElement('small');
     tag.textContent=ext;
     item.append(preview ? 'Preview '+name.toLowerCase() : name,tag);
@@ -124,6 +127,7 @@ async function content(state, key, copying, fromWorker) {
     if(key!=='png'&&key!=='equations')drawing=await resizeSVG(drawing,size);
   }
   switch(key) {
+    case 'painting': return state.clip.finalPNG();
     case 'zip': return layerZip(drawing);
     case 'css': return new Blob([await fromWorker('css')],{type:'text/css'});
     case 'nbt': case 'csv': case 'schem': case 'litematic': return schematic(build,key);
@@ -156,10 +160,10 @@ async function clipboard(key,value) {
   };
   if (!navigator.clipboard?.write || !window.ClipboardItem) {
     const data=await value;
-    if(key==='png'||!navigator.clipboard)throw Error('Clipboard unavailable. Use Save as.');
+    if(key==='png'||key==='painting'||!navigator.clipboard)throw Error('Clipboard unavailable. Use Save as.');
     return navigator.clipboard.writeText(data instanceof Blob?await data.text():data.text??data);
   }
-  const formats=key==='png'?{'image/png':blob('image/png')}:
+  const formats=key==='png'||key==='painting'?{'image/png':blob('image/png')}:
     key==='rich'?{'text/plain':blob('text/plain','text'),'text/html':blob('text/html','html')}:
     {'text/plain':blob('text/plain')};
   await navigator.clipboard.write([new ClipboardItem(formats)]);
@@ -211,7 +215,7 @@ export function outputMenus(getState,fromWorker,error) {
           timer=setTimeout(()=>copy.firstChild.nodeValue='Copy as ',1300);
         } else {
           const result=await value;
-          const ext=key==='equations'?'txt':key;
+          const ext=key==='equations'?'txt':key==='painting'?'png':key;
           const file=result instanceof Blob?result:new Blob([result],{type:(ext==='html'?'text/html':'text/plain')+';charset=utf-8'});
           download(file,state.base,ext);
         }

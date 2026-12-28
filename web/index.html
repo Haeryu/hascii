@@ -39,6 +39,7 @@
         <option value="svg">SVG</option>
         <option value="mosaic">Mosaic</option>
         <option value="print">Print</option>
+        <option value="oil">Oil Painting</option>
         <option value="sort">Sorting</option>
         <option value="fourier">Fourier</option>
         <option value="minecraft">Minecraft</option>
@@ -57,6 +58,22 @@
         <option value="comics">Comics</option>
       </select></label>
     <span id="effect-tools"></span>
+    <span id="oil-controls" hidden>
+      <label>Style
+        <select id="oil-style">
+          <option value="classic">Classic</option>
+          <option value="impasto">Impasto</option>
+          <option value="impression">Impressionist</option>
+          <option value="knife">Palette knife</option>
+          <option value="dry">Dry brush</option>
+        </select>
+      </label>
+      <label>Detail <input type="range" id="oil-detail" min="0" max="100" value="60"><output for="oil-detail">60</output></label>
+      <label>Relief <input type="range" id="oil-relief" min="0" max="100" value="55"><output for="oil-relief">55</output></label>
+      <label>Duration <input id="oil-seconds" type="number" min="2" max="60" value="12"> s</label>
+      <label><input id="oil-brush" type="checkbox">Show brush</label>
+      <button type="button" id="repaint" class="small" title="Generate a new arrangement of strokes">Repaint</button>
+    </span>
     <span id="sort-controls" hidden>
       <label>Algorithm
         <select id="sort-algorithm"></select>
@@ -67,9 +84,26 @@
           <option value="rows">Rows</option>
         </select>
         <input id="sort-slices" aria-label="Number of slices" type="number" min="2" max="512" value="96">
+        <button id="sort-auto-slices" type="button" class="small" title="Use the audio length to choose the number of strips">Auto</button>
         <button id="shuffle" type="button" class="small">Shuffle</button>
       </span>
-      <label>Duration <input id="sort-seconds" type="number" min="2" max="30" value="8"> s</label>
+      <span class="dimension">
+        <label>Duration
+          <select id="sort-timing">
+            <option value="auto">Auto</option>
+            <option value="manual">Manual</option>
+          </select>
+        </label>
+        <span id="sort-auto-length" title="Matches the original audio, or 8 seconds per sort without audio">8 s</span>
+        <label id="sort-manual" hidden><input id="sort-seconds" aria-label="Seconds per sort" type="number" min="2" max="30" value="8"> s</label>
+      </span>
+      <label id="sort-fit-field" hidden>Fit
+        <select id="sort-fit">
+          <option value="speed">Sort speed</option>
+          <option value="extend">Extend audio</option>
+        </select>
+      </label>
+      <button id="edit-order" type="button" class="small">Video order...</button>
       <label><input id="sort-bars" type="checkbox" checked>Bars</label>
       <label><input id="sort-highlight" type="checkbox" checked>Highlight</label>
     </span>
@@ -240,16 +274,27 @@
     <label>Sound
       <select id="sort-audio">
         <option value="beeps">Beeps</option>
-        <option value="sample">Pitched sample</option>
-        <option value="track">Backing track</option>
+        <option value="slices">Sort audio</option>
+        <option value="track">Original audio</option>
         <option value="off">Off</option>
       </select>
     </label>
-    <input id="sound-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" hidden>
-    <button type="button" id="open-sound" class="small">Open audio...</button>
+    <input id="sound-file" type="file" hidden
+      accept="audio/*,video/*,.mp3,.mp4,.wav,.wave,.flac,.ogg,.oga,.opus,.weba,.aac,.adts,.m4a,.m4b,.m4r,.mp4a,.mp2,.mpa,.mpga,.mka,.aif,.aiff,.aifc,.caf,.alac,.ac3,.eac3,.amr,.3ga,.wma,.webm,.m4v,.mov,.qt,.mkv,.ogv,.avi,.mpeg,.mpg,.mpe,.3gp,.3g2,.ts,.mts,.m2ts,.wmv,.flv">
+    <button type="button" id="open-sound" class="small" title="Use an audio file or the audio track from a video">Open audio...</button>
     <button type="button" id="clear-sound" class="small" hidden></button>
     <label>Volume <input id="sort-volume" type="range" min="0" max="100" value="40"></label>
     <span id="sound-hint"></span>
+    <div id="sort-phrase" hidden>
+      <canvas id="wave" height="76" aria-label="Audio waveform. Drag across the sound to select a phrase or edit the start and end below."></canvas>
+      <div class="controls">
+        <label>From <input id="phrase-start" type="number" min="0" step="0.001" value="0"> s</label>
+        <label>To <input id="phrase-end" type="number" min="0" step="0.001" value="1"> s</label>
+        <button type="button" class="small" id="phrase-listen">Listen</button>
+        <button type="button" class="small" id="phrase-first">First phrase</button>
+        <span id="phrase-info"></span>
+      </div>
+    </div>
   </div>
   <div id="frames" hidden>
     <label for="frame">Frame</label>
@@ -258,7 +303,7 @@
     <input id="frame" type="range" min="1" max="1" value="1">
     <button id="next" type="button" aria-label="Next frame">›</button>
     <output for="frame" id="frame-number"></output>
-    <label id="sort-loop-label" hidden><input id="sort-loop" type="checkbox">Loop</label>
+    <label id="clip-loop-label" hidden><input id="clip-loop" type="checkbox">Loop</label>
   </div>
   <figure>
     <div id="plate" aria-busy="true">
@@ -286,6 +331,14 @@
   </figure>
   <p id="error" role="alert" hidden></p>
 </main>
+<dialog id="video-order" aria-labelledby="order-heading">
+  <h2 id="order-heading">Full video order</h2>
+  <ol id="order-list"></ol>
+  <form method="dialog">
+    <button type="button" id="reset-order">Reset order</button>
+    <button>Done</button>
+  </form>
+</dialog>
 <div id="encoding" hidden role="status"><output id="progress"></output> <button type="button" id="cancel">Cancel</button></div>
 <script type="module" src="./app.js"></script>
 </body>

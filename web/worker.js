@@ -366,6 +366,12 @@ function remember(index,result){
 
 self.onmessage=async({data:job})=>{
   try{
+    if(job.export==='oilPlan'){
+      const {oilPlan}=await import('./oil.js');
+      const result=oilPlan(job);
+      self.postMessage({export:job.export,result},[result.marks.buffer]);
+      return;
+    }
     const {module,instance}=await runtime;
     const wasm=instance.exports;
     if(job.export){

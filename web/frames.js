@@ -1,3 +1,6 @@
+// Generated animations share a fixed clock for seeking and video export.
+export const frameMs=40;
+
 export async function openSource(blob) {
   const magic = String.fromCharCode(...new Uint8Array(await blob.slice(0,12).arrayBuffer()));
   const type = magic.startsWith('GIF8') ? 'image/gif' :

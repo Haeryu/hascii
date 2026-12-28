@@ -1,4 +1,5 @@
 import {outputSize} from './vector.js';
+import {frameMs} from './frames.js';
 
 // Menu and full video follow Timo Bingmann's "15 Sorting Algorithms in 6 Minutes".
 export const algorithms=[
@@ -195,9 +196,7 @@ function sort(a,algorithm,visit){
   return {steps,writes};
 }
 
-export const frameMs=40;
-
-export function sortFrames(algorithm,n,seconds,seed){
+export function sortFrames(algorithm,n,seconds,seed,phraseMs=0){
   const order=Uint16Array.from({length:n},(_,i)=>i);
   function shuffle(){
     let writes=0;
@@ -214,7 +213,7 @@ export function sortFrames(algorithm,n,seconds,seed){
   }
   shuffle();
   if(order.every((v,i)=>v===i))order.reverse();
-  const count=seconds*1000/frameMs;
+  const count=Math.max(3,Math.round(seconds*1000/frameMs));
   const metric=algorithm.startsWith('radix-')?'placements':'comparisons';
   const frames=[{order:order.slice(),[metric]:0,writes:0}];
 
@@ -241,10 +240,26 @@ export function sortFrames(algorithm,n,seconds,seed){
   // duration, not on the quadratic number of comparisons in a bubble sort.
   const {steps,writes}=sort(order.slice(),algorithm);
   const total={[metric]:steps,writes};
-  const sweep=Math.min(24,Math.floor(count*.15));
-  const end=count-sweep-Math.min(22,Math.floor(count*.12));
+  const sweep=phraseMs?0:Math.min(24,Math.floor(count*.15));
+  const end=phraseMs?count-1:count-sweep-Math.max(1,Math.min(22,Math.floor(count*.12)));
+  // Several comparisons can happen in a single video frame. Keep the
+  // intermediate strip IDs for audio instead of sampling only at 25 Hz.
+  const notes=phraseMs?Math.min(steps,Math.max(1,Math.round(seconds*1000*n/phraseMs))):0;
+  let nextNote=0;
   sort(order,algorithm,(first,second,step,writes)=>{
     let frame;
+    if(phraseMs){
+      while(nextNote<notes&&Math.floor(nextNote*steps/notes)<step){
+        const until=1+Math.ceil((nextNote+1)*(end-1)/notes);
+        if(frames.length<until){
+          frame={order:order.slice(),first,second,[metric]:step,writes,notes:[]};
+          while(frames.length<until)frames.push(frame);
+        }
+        frames.at(-1).notes.push(order[first]);
+        nextNote++;
+      }
+      return;
+    }
     while(frames.length<end&&Math.floor((frames.length-1)*steps/(end-1))<step){
       frame??={order:order.slice(),first,second,[metric]:step,writes};
       frames.push(frame);
@@ -258,20 +273,58 @@ export function sortFrames(algorithm,n,seconds,seed){
   return frames;
 }
 
-export function sortingClip(image,width,{algorithm,rows,slices,seconds,seed,bars,highlight}){
+export function sortTiming(length,seconds,slices,audioMs,{fixed=false,extend=false,replayMs=0}={}){
+  // Match the original pace of 96 strips in 8 seconds. Auto fits one
+  // recording to either export; manual settings apply to each chapter.
+  const base=audioMs??seconds*1000;
+  const parts=algorithms.length;
+  const split=ms=>Math.min(length,512,audioMs&&!fixed?Math.max(4,Math.round(ms*.012)):slices);
+  const single=split(base),allSlices=split(audioMs&&!replayMs?base/parts:base);
+  const fit=(ms,n)=>audioMs&&extend?Math.max(ms,Math.round(n/.012)):ms;
+  const durationMs=fit(base,single)+replayMs;
+  const allDurationMs=audioMs&&!replayMs?fit(base,allSlices*parts):durationMs*parts;
+  return {durationMs,allDurationMs,slices:single,allSlices};
+}
+
+export function sortingClip(image,width,{algorithm,rows,slices,seconds,audioMs,seed,bars,highlight,fixed,extend,voice}){
   const {height}=outputSize(image,width);
   const length=rows?height:width,across=rows?width:height;
   if(length<2)throw Error('Choose the other axis or increase the image width.');
-  const n=Math.min(length,slices);
-  const frames=sortFrames(algorithm,n,seconds,seed);
+  const replayMs=voice?.durationMs??0;
+  const timing=sortTiming(length,seconds,slices,audioMs,{fixed,extend,replayMs});
+  const {durationMs,allDurationMs,allSlices}=timing;
+  function chapter(id,n,ms){
+    const result=sortFrames(id,n,(ms-replayMs)/1000,seed,voice?.spanMs);
+    if(voice){
+      const last=result.at(-1);
+      const count=Math.max(1,Math.round(replayMs/frameMs));
+      const sweep=last.complete?Math.min(24,Math.ceil(count*.7)):0;
+      for(let i=1;i<=count;i++){
+        const frame={...last,replay:true};
+        if(i<=sweep){
+          frame.first=Math.ceil(n*i/sweep)-1;
+          frame.complete=false;
+          frame.checking=true;
+        }
+        result.push(frame);
+      }
+    }
+    return result;
+  }
+  const frames=chapter(algorithm,timing.slices,durationMs);
+  const step=durationMs/frames.length;
   const scaled=new OffscreenCanvas(width,height);
   const src=scaled.getContext('2d');
   src.imageSmoothingQuality='high';
   src.drawImage(image,0,0,width,height);
   const ctx=new OffscreenCanvas(width,height).getContext('2d');
-  const edges=Uint32Array.from({length:n+1},(_,i)=>Math.floor(i*length/n));
-  const offsets=new Uint32Array(n+1);
+  let edges,offsets;
   function paint(target,{order,first,second,checking,complete}){
+    const n=order.length;
+    if(edges?.length!==n+1){
+      edges=Uint32Array.from({length:n+1},(_,i)=>Math.floor(i*length/n));
+      offsets=new Uint32Array(n+1);
+    }
     target.clearRect(0,0,width,height);
     if(checking||complete){
       target.drawImage(scaled,0,0);
@@ -310,18 +363,22 @@ export function sortingClip(image,width,{algorithm,rows,slices,seconds,seed,bars
     if(rows)target.restore();
   }
   return {
-    width,height,frames,count:frames.length,duration:()=>frameMs,loops:0,
+    width,height,frames,count:frames.length,...timing,loops:0,voice,extend,
+    overlays(showBars,showHighlight){bars=showBars;highlight=showHighlight},
+    duration:i=>Math.max(1,Math.round((i+1)*step)-Math.round(i*step)),
     paint(target,index){paint(target,frames[index])},
     bitmap(index){paint(ctx,frames[index]);return ctx.canvas.transferToImageBitmap()},
-    all(){
+    all(list=algorithms){
       // Share the scaled image and seed, so each sort gets the same input.
-      const sequence=algorithms.flatMap(([id])=>id===algorithm?frames:sortFrames(id,n,seconds,seed));
+      const partMs=allDurationMs/list.length;
+      const sequence=list.flatMap(([id])=>partMs===durationMs&&id===algorithm?frames:chapter(id,allSlices,partMs));
+      const partFrames=sequence.length/list.length;
       function label(index){
-        const part=Math.floor(index/frames.length);
-        return (part+1)+'/'+algorithms.length+'  '+algorithms[part][1];
+        const part=Math.floor(index/partFrames);
+        return (part+1)+'/'+list.length+'  '+list[part][1];
       }
       return {
-        width,height,frames:sequence,count:sequence.length,label,
+        width,height,frames:sequence,count:sequence.length,label,durationMs:allDurationMs,voice,extend,partFrames,
         paint(target,index){
           paint(target,sequence[index]);
           const title=label(index);
